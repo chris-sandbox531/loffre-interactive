@@ -1,0 +1,7 @@
+name = "loffre-interactive"
+compatibility_date = "2025-01-01"
+# account_id is read from CLOUDFLARE_ACCOUNT_ID env var after `wrangler login`
+
+[[r2_buckets]]
+binding = "MEDIA_BUCKET"
+bucket_name = "loffre-media"

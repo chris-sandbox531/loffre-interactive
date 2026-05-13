@@ -14,7 +14,11 @@ services:
       - "8080:80"
     volumes:
       - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
-      - ./frontend:/app/frontend:ro
+      - ./nginx/40-generate-config.sh:/docker-entrypoint.d/40-generate-config.sh:ro
+      - ./frontend:/app/frontend
+      - ./assets:/app/assets:ro
+    environment:
+      - R2_BASE=${R2_BASE:-}
     depends_on:
       - backend
     restart: unless-stopped
