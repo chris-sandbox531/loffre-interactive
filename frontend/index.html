@@ -184,6 +184,15 @@
     }
 
     async function startListening() {
+      const _params = new URLSearchParams(window.location.search);
+      const _forcedBranch = _params.get('branch');
+      const _forcedGender  = _params.get('gender');
+      if (_forcedBranch || _forcedGender) {
+        const _valid = new Set(['orgueil','amour','doute','peur','mefiance']);
+        playBranch(_valid.has(_forcedBranch) ? _forcedBranch : 'doute', _forcedGender || 'unknown');
+        return;
+      }
+
       state = STATE.LISTENING;
       setStatus("écoute...");
 
