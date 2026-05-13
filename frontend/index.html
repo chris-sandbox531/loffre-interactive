@@ -7,15 +7,62 @@
   <script src="/config.js"></script>
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
-    body { background: #000; color: #fff; font-family: sans-serif; height: 100vh; display: flex; align-items: center; justify-content: center; }
-    #screen { width: 100%; max-width: 900px; text-align: center; }
+
+    body {
+      background: #000;
+      color: #fff;
+      font-family: sans-serif;
+      height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
+
+    #screen { width: 100%; max-width: 960px; text-align: center; }
+
     video { width: 100%; display: none; }
     video.active { display: block; }
+
     #consent { padding: 2rem; }
     #consent h1 { font-size: 2rem; margin-bottom: 1rem; letter-spacing: 0.1em; }
-    #consent p { color: #aaa; margin-bottom: 2rem; line-height: 1.6; }
-    #start-btn { background: #fff; color: #000; border: none; padding: 1rem 3rem; font-size: 1rem; cursor: pointer; letter-spacing: 0.05em; }
-    #status { position: fixed; bottom: 1rem; left: 50%; transform: translateX(-50%); font-size: 0.8rem; color: #555; }
+    #consent p { color: #aaa; margin-bottom: 2rem; line-height: 1.6; max-width: 480px; margin-left: auto; margin-right: auto; }
+    #start-btn {
+      background: #fff;
+      color: #000;
+      border: none;
+      padding: 1rem 3rem;
+      font-size: 1rem;
+      cursor: pointer;
+      letter-spacing: 0.05em;
+      transition: opacity 0.2s;
+    }
+    #start-btn:hover { opacity: 0.85; }
+
+    /* Spinner affiché pendant CLASSIFYING */
+    #spinner {
+      display: none;
+      position: fixed;
+      top: 50%; left: 50%;
+      transform: translate(-50%, -50%);
+      width: 36px; height: 36px;
+      border: 3px solid #333;
+      border-top-color: #fff;
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+      z-index: 10;
+    }
+    @keyframes spin { to { transform: translate(-50%, -50%) rotate(360deg); } }
+
+    #status {
+      position: fixed;
+      bottom: 1rem;
+      left: 50%;
+      transform: translateX(-50%);
+      font-size: 0.75rem;
+      color: #444;
+      letter-spacing: 0.05em;
+    }
   </style>
 </head>
 <body>
@@ -30,96 +77,110 @@
       </p>
       <button id="start-btn">Commencer</button>
     </div>
-    <!-- Videos are loaded dynamically -->
+
     <video id="video-intro" playsinline></video>
-    <video id="video-loop" playsinline loop></video>
+    <video id="video-loop"  playsinline loop></video>
     <video id="video-branch" playsinline></video>
   </div>
+
+  <div id="spinner"></div>
   <div id="status"></div>
 
   <script>
     // State machine: IDLE → INTRO → QUESTION → LISTENING → CLASSIFYING → BRANCH → END
-    const R2_BASE = window.R2_BASE || "";
+    const R2_BASE  = window.R2_BASE || "";
     const API_BASE = "";
 
-    const STATE = {
-      IDLE: "IDLE",
-      INTRO: "INTRO",
-      QUESTION: "QUESTION",
-      LISTENING: "LISTENING",
-      CLASSIFYING: "CLASSIFYING",
-      BRANCH: "BRANCH",
-      END: "END",
-    };
+    const STATE = { IDLE:"IDLE", INTRO:"INTRO", QUESTION:"QUESTION",
+                    LISTENING:"LISTENING", CLASSIFYING:"CLASSIFYING",
+                    BRANCH:"BRANCH", END:"END" };
 
-    let state = STATE.IDLE;
+    let state         = STATE.IDLE;
     let mediaRecorder = null;
-    let audioChunks = [];
+    let audioChunks   = [];
 
     const videos = {
-      intro: document.getElementById("video-intro"),
-      loop: document.getElementById("video-loop"),
+      intro:  document.getElementById("video-intro"),
+      loop:   document.getElementById("video-loop"),
       branch: document.getElementById("video-branch"),
     };
-
+    const spinnerEl = document.getElementById("spinner");
+    const statusEl  = document.getElementById("status");
     const consentEl = document.getElementById("consent");
-    const statusEl = document.getElementById("status");
+
+    // Preloaded branch video elements, keyed by branch name
+    const preloaded = new Map();
+
+    // ── Helpers ──────────────────────────────────────────────────────────────
 
     function setStatus(msg) { statusEl.textContent = msg; }
+
     function showVideo(name) {
       Object.entries(videos).forEach(([k, v]) => v.classList.toggle("active", k === name));
     }
-    function hideAll() { Object.values(videos).forEach(v => v.classList.remove("active")); }
+
+    function hideAll() {
+      Object.values(videos).forEach(v => v.classList.remove("active"));
+    }
+
+    function mediaUrl(filename) {
+      return R2_BASE ? `${R2_BASE}/${filename}` : `assets/placeholder/${filename}`;
+    }
+
+    function showSpinner(on) { spinnerEl.style.display = on ? "block" : "none"; }
+
+    // ── Entry point ───────────────────────────────────────────────────────────
 
     document.getElementById("start-btn").addEventListener("click", async () => {
       consentEl.style.display = "none";
       await requestMicPermission();
-      await startIntro();
+      startIntro();
     });
 
     async function requestMicPermission() {
       try {
         const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        stream.getTracks().forEach(t => t.stop()); // just checking
+        stream.getTracks().forEach(t => t.stop());
       } catch {
-        setStatus("Micro refusé — la branche Doute sera jouée.");
+        setStatus("Micro refusé — branche Doute par défaut.");
       }
     }
 
-    async function startIntro() {
+    // ── States ────────────────────────────────────────────────────────────────
+
+    function startIntro() {
       state = STATE.INTRO;
-      setStatus("intro");
 
-      const src = R2_BASE ? `${R2_BASE}/intro.mp4` : "assets/placeholder/intro.mp4";
-      videos.intro.src = src;
-      showVideo("intro");
-      videos.intro.play();
-
-      // Preload branch videos in background
       preloadBranches();
 
+      videos.intro.src = mediaUrl("intro.mp4");
+      videos.intro.onerror = () => fallbackDoute("erreur vidéo intro");
+      showVideo("intro");
+      videos.intro.play().catch(() => fallbackDoute("autoplay bloqué"));
       videos.intro.addEventListener("ended", startLoop, { once: true });
     }
 
     function preloadBranches() {
-      const branches = ["orgueil", "amour", "doute", "peur", "mefiance"];
-      branches.forEach(b => {
+      ["orgueil", "amour", "doute", "peur", "mefiance"].forEach(b => {
         const v = document.createElement("video");
         v.preload = "auto";
-        v.src = R2_BASE ? `${R2_BASE}/${b}.mp4` : `assets/placeholder/${b}.mp4`;
+        v.src = mediaUrl(`${b}.mp4`);
         v.style.display = "none";
         document.body.appendChild(v);
         v.load();
+        preloaded.set(b, v);
       });
     }
 
-    async function startLoop() {
+    function startLoop() {
       state = STATE.QUESTION;
-      const src = R2_BASE ? `${R2_BASE}/loop.mp4` : "assets/placeholder/loop.mp4";
-      videos.loop.src = src;
+
+      videos.loop.src = mediaUrl("loop.mp4");
+      videos.loop.onerror = () => fallbackDoute("erreur vidéo loop");
       showVideo("loop");
-      videos.loop.play();
-      await startListening();
+      videos.loop.play().catch(() => fallbackDoute("autoplay bloqué"));
+
+      startListening();
     }
 
     async function startListening() {
@@ -130,28 +191,26 @@
       try {
         stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       } catch {
-        // Mic refused → Doute
-        await playBranch("doute", "unknown");
+        fallbackDoute();
         return;
       }
 
       audioChunks = [];
       mediaRecorder = new MediaRecorder(stream, { mimeType: "audio/webm;codecs=opus" });
-      mediaRecorder.ondataavailable = e => audioChunks.push(e.data);
+      mediaRecorder.ondataavailable = e => { if (e.data.size > 0) audioChunks.push(e.data); };
       mediaRecorder.onstop = () => classify(stream);
       mediaRecorder.start();
 
-      // TODO: replace fixed 5s with Silero VAD detection
+      // TODO: replace fixed timeout with Silero VAD (étape 4)
       setTimeout(() => {
-        if (mediaRecorder && mediaRecorder.state === "recording") {
-          mediaRecorder.stop();
-        }
+        if (mediaRecorder && mediaRecorder.state === "recording") mediaRecorder.stop();
       }, 5000);
     }
 
     async function classify(stream) {
       state = STATE.CLASSIFYING;
-      setStatus("analyse...");
+      setStatus("");
+      showSpinner(true);
       stream.getTracks().forEach(t => t.stop());
 
       try {
@@ -160,43 +219,54 @@
         form.append("audio", blob, "audio.webm");
 
         const controller = new AbortController();
-        const timeout = setTimeout(() => controller.abort(), 8000);
+        const timer = setTimeout(() => controller.abort(), 8000);
 
         const resp = await fetch(`${API_BASE}/api/classify`, {
           method: "POST",
           body: form,
           signal: controller.signal,
         });
-        clearTimeout(timeout);
+        clearTimeout(timer);
 
         const { branch, gender } = await resp.json();
-        await playBranch(branch, gender);
+        playBranch(branch, gender);
       } catch {
-        await playBranch("doute", "unknown");
+        playBranch("doute", "unknown");
       }
     }
 
-    async function playBranch(branch, gender) {
+    function playBranch(branch, gender) {
       state = STATE.BRANCH;
-      setStatus(`branche: ${branch}`);
+      showSpinner(false);
+      setStatus("");
 
-      const src = R2_BASE
-        ? `${R2_BASE}/${branch}.mp4`
-        : "assets/placeholder/branch.mp4";
-
-      videos.branch.src = src;
+      // Use preloaded element's src so the browser cache is warm
+      const preloadedSrc = preloaded.get(branch)?.src;
+      videos.branch.src = preloadedSrc || mediaUrl(`${branch}.mp4`);
+      videos.branch.onerror = () => {
+        // Hard fallback: try local placeholder directly
+        videos.branch.src = `assets/placeholder/${branch}.mp4`;
+        videos.branch.play().catch(() => endExperience());
+      };
       showVideo("branch");
 
       if (gender === "female") {
-        // TODO: play beat audio overlay before branch
+        // TODO: play beat_f.mp3 overlay before branch (étape 6)
       }
 
-      videos.branch.play();
-      videos.branch.addEventListener("ended", () => {
-        state = STATE.END;
-        setStatus("");
-        hideAll();
-      }, { once: true });
+      videos.branch.play().catch(() => endExperience());
+      videos.branch.addEventListener("ended", endExperience, { once: true });
+    }
+
+    function endExperience() {
+      state = STATE.END;
+      setStatus("");
+      hideAll();
+    }
+
+    function fallbackDoute(reason) {
+      if (reason) setStatus(reason);
+      playBranch("doute", "unknown");
     }
   </script>
 </body>

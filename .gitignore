@@ -28,3 +28,6 @@ assets/audio/
 
 # Généré au démarrage du container nginx (injection de R2_BASE)
 /frontend/config.js
+
+# Wrangler local state (cache R2 local, tokens, simulation)
+.wrangler/
