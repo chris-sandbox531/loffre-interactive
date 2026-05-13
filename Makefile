@@ -1,4 +1,6 @@
-.PHONY: generate-placeholders upload-placeholders download-assets dev clean-placeholders
+INVENTORY ?= ~/devops/ansible/inventory.ini
+
+.PHONY: generate-placeholders upload-placeholders download-assets dev clean-placeholders ansible-setup deploy deploy-check
 
 generate-placeholders:
 	@bash scripts/generate-placeholders.sh
@@ -26,3 +28,12 @@ dev:
 
 clean-placeholders:
 	rm -f assets/placeholder/*.mp4 assets/placeholder/*.mp3
+
+ansible-setup:
+	ansible-galaxy collection install -r ansible/requirements.yml
+
+deploy:
+	ansible-playbook -i $(INVENTORY) ansible/playbook.yml --ask-vault-pass --ask-become-pass
+
+deploy-check:
+	ansible-playbook -i $(INVENTORY) ansible/playbook.yml --ask-vault-pass --ask-become-pass --check

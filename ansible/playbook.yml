@@ -1,0 +1,82 @@
+---
+- name: Deploy loffre-interactive
+  hosts: loffre-vps
+  become: true
+  vars_files:
+    - group_vars/vps/vars.yml
+    - group_vars/vps/vault.yml
+
+  tasks:
+    - name: Create app directories
+      ansible.builtin.file:
+        path: "{{ app_dir }}/{{ item }}"
+        state: directory
+        owner: "{{ ansible_user }}"
+        group: "{{ ansible_user }}"
+        mode: "0755"
+      loop:
+        - ""
+        - nginx
+        - frontend
+        - assets/placeholder
+
+    - name: Sync frontend files
+      ansible.builtin.copy:
+        src: "{{ playbook_dir }}/../frontend/"
+        dest: "{{ app_dir }}/frontend/"
+
+    - name: Copy nginx entrypoint script
+      ansible.builtin.copy:
+        src: "{{ playbook_dir }}/../nginx/40-generate-config.sh"
+        dest: "{{ app_dir }}/nginx/40-generate-config.sh"
+        mode: "0755"
+
+    - name: Deploy nginx.conf (production — avec basic auth)
+      ansible.builtin.template:
+        src: templates/nginx.conf.j2
+        dest: "{{ app_dir }}/nginx/nginx.conf"
+        mode: "0644"
+
+    - name: Hash jury password with openssl
+      ansible.builtin.shell:
+        cmd: "openssl passwd -apr1 {{ basic_auth_password | quote }}"
+      register: htpasswd_hash
+      changed_when: false
+      no_log: true
+
+    - name: Deploy htpasswd file
+      ansible.builtin.copy:
+        content: "{{ basic_auth_user }}:{{ htpasswd_hash.stdout }}\n"
+        dest: "{{ app_dir }}/nginx/htpasswd"
+        mode: "0644"
+
+    - name: Copy placeholder assets
+      ansible.builtin.copy:
+        src: "{{ playbook_dir }}/../assets/placeholder/"
+        dest: "{{ app_dir }}/assets/placeholder/"
+
+    - name: Deploy docker-compose.yml
+      ansible.builtin.template:
+        src: templates/docker-compose.yml.j2
+        dest: "{{ app_dir }}/docker-compose.yml"
+        mode: "0644"
+
+    - name: Deploy .env
+      ansible.builtin.template:
+        src: templates/env.j2
+        dest: "{{ app_dir }}/.env"
+        mode: "0600"
+
+    - name: Login to GitLab container registry
+      community.docker.docker_login:
+        registry_url: "{{ gitlab_registry }}"
+        username: "{{ gitlab_registry_user }}"
+        password: "{{ gitlab_registry_token }}"
+      when: not ansible_check_mode
+
+    - name: Pull latest images and start stack
+      community.docker.docker_compose_v2:
+        project_src: "{{ app_dir }}"
+        pull: always
+        state: present
+      when: not ansible_check_mode

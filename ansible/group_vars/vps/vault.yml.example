@@ -1,0 +1,15 @@
+# Copier ce fichier en vault.yml, remplir les valeurs, puis chiffrer :
+#   ansible-vault encrypt ansible/group_vars/vps/vault.yml
+#   git add -f ansible/group_vars/vps/vault.yml
+#   git commit
+
+basic_auth_password: ""
+
+gitlab_registry_user: ""
+gitlab_registry_token: ""     # Personal Access Token GitLab, scope: read_registry
+
+openai_api_key: ""
+anthropic_api_key: ""
+
+r2_base: "https://pub-c43e7fda4fa046c4ad809b88ee5a195b.r2.dev"
+mode: "offline"               # passer à "public" après validation en prod

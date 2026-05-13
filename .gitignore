@@ -31,3 +31,7 @@ assets/audio/
 
 # Wrangler local state (cache R2 local, tokens, simulation)
 .wrangler/
+
+# Ansible — fichiers locaux non commités (secrets et inventory)
+ansible/inventory.yml
+ansible/group_vars/vps/vault.yml

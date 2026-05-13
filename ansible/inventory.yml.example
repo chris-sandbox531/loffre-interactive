@@ -1,0 +1,6 @@
+all:
+  hosts:
+    vps:
+      ansible_host: <IP_VPS>      # remplacer par l'IP du VPS Hostinger
+      ansible_user: chris
+      ansible_become: true
