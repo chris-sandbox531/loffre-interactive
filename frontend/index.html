@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>L'OFFRE</title>
+  <script src="/config.js"></script>
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
     body { background: #000; color: #fff; font-family: sans-serif; height: 100vh; display: flex; align-items: center; justify-content: center; }
@@ -38,7 +39,7 @@
 
   <script>
     // State machine: IDLE → INTRO → QUESTION → LISTENING → CLASSIFYING → BRANCH → END
-    const R2_BASE = ""; // TODO: set to your R2 custom domain, e.g. https://media.loffre.xyz
+    const R2_BASE = window.R2_BASE || "";
     const API_BASE = "";
 
     const STATE = {
@@ -105,7 +106,7 @@
       branches.forEach(b => {
         const v = document.createElement("video");
         v.preload = "auto";
-        v.src = R2_BASE ? `${R2_BASE}/${b}.mp4` : `assets/placeholder/branch.mp4`;
+        v.src = R2_BASE ? `${R2_BASE}/${b}.mp4` : `assets/placeholder/${b}.mp4`;
         v.style.display = "none";
         document.body.appendChild(v);
         v.load();
