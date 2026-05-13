@@ -27,6 +27,7 @@ pub enum Branch {
 
 #[derive(Debug, Serialize, Clone, Copy)]
 #[serde(rename_all = "lowercase")]
+#[allow(dead_code)] // Male and Female unused until F0 detection is implemented
 pub enum Gender {
     Male,
     Female,
