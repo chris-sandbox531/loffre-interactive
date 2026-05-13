@@ -1,0 +1,27 @@
+# Build artifacts
+/backend/target
+
+# Rustfmt backup files
+**/*.rs.bk
+
+# Environment variables — never commit secrets
+.env
+.env.local
+.env.*.local
+
+# Editor and IDE metadata
+.idea/
+.vscode/
+*.iml
+
+# macOS metadata
+.DS_Store
+
+# Profiling output
+perf.data
+perf.data.old
+flamegraph.svg
+
+# Media assets (hébergés sur R2, pas dans le repo)
+assets/videos/
+assets/audio/

@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>L'OFFRE</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { background: #000; color: #fff; font-family: sans-serif; height: 100vh; display: flex; align-items: center; justify-content: center; }
+    #screen { width: 100%; max-width: 900px; text-align: center; }
+    video { width: 100%; display: none; }
+    video.active { display: block; }
+    #consent { padding: 2rem; }
+    #consent h1 { font-size: 2rem; margin-bottom: 1rem; letter-spacing: 0.1em; }
+    #consent p { color: #aaa; margin-bottom: 2rem; line-height: 1.6; }
+    #start-btn { background: #fff; color: #000; border: none; padding: 1rem 3rem; font-size: 1rem; cursor: pointer; letter-spacing: 0.05em; }
+    #status { position: fixed; bottom: 1rem; left: 50%; transform: translateX(-50%); font-size: 0.8rem; color: #555; }
+  </style>
+</head>
+<body>
+  <div id="screen">
+    <div id="consent">
+      <h1>L'OFFRE</h1>
+      <p>
+        Cette expérience vous posera une question.<br>
+        Votre réponse vocale sera transcrite à la volée par OpenAI Whisper.<br>
+        Aucun enregistrement n'est conservé côté serveur.<br><br>
+        Assurez-vous d'être dans un endroit calme, avec un micro disponible.
+      </p>
+      <button id="start-btn">Commencer</button>
+    </div>
+    <!-- Videos are loaded dynamically -->
+    <video id="video-intro" playsinline></video>
+    <video id="video-loop" playsinline loop></video>
+    <video id="video-branch" playsinline></video>
+  </div>
+  <div id="status"></div>
+
+  <script>
+    // State machine: IDLE → INTRO → QUESTION → LISTENING → CLASSIFYING → BRANCH → END
+    const R2_BASE = ""; // TODO: set to your R2 custom domain, e.g. https://media.loffre.xyz
+    const API_BASE = "";
+
+    const STATE = {
+      IDLE: "IDLE",
+      INTRO: "INTRO",
+      QUESTION: "QUESTION",
+      LISTENING: "LISTENING",
+      CLASSIFYING: "CLASSIFYING",
+      BRANCH: "BRANCH",
+      END: "END",
+    };
+
+    let state = STATE.IDLE;
+    let mediaRecorder = null;
+    let audioChunks = [];
+
+    const videos = {
+      intro: document.getElementById("video-intro"),
+      loop: document.getElementById("video-loop"),
+      branch: document.getElementById("video-branch"),
+    };
+
+    const consentEl = document.getElementById("consent");
+    const statusEl = document.getElementById("status");
+
+    function setStatus(msg) { statusEl.textContent = msg; }
+    function showVideo(name) {
+      Object.entries(videos).forEach(([k, v]) => v.classList.toggle("active", k === name));
+    }
+    function hideAll() { Object.values(videos).forEach(v => v.classList.remove("active")); }
+
+    document.getElementById("start-btn").addEventListener("click", async () => {
+      consentEl.style.display = "none";
+      await requestMicPermission();
+      await startIntro();
+    });
+
+    async function requestMicPermission() {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        stream.getTracks().forEach(t => t.stop()); // just checking
+      } catch {
+        setStatus("Micro refusé — la branche Doute sera jouée.");
+      }
+    }
+
+    async function startIntro() {
+      state = STATE.INTRO;
+      setStatus("intro");
+
+      const src = R2_BASE ? `${R2_BASE}/intro.mp4` : "assets/placeholder/intro.mp4";
+      videos.intro.src = src;
+      showVideo("intro");
+      videos.intro.play();
+
+      // Preload branch videos in background
+      preloadBranches();
+
+      videos.intro.addEventListener("ended", startLoop, { once: true });
+    }
+
+    function preloadBranches() {
+      const branches = ["orgueil", "amour", "doute", "peur", "mefiance"];
+      branches.forEach(b => {
+        const v = document.createElement("video");
+        v.preload = "auto";
+        v.src = R2_BASE ? `${R2_BASE}/${b}.mp4` : `assets/placeholder/branch.mp4`;
+        v.style.display = "none";
+        document.body.appendChild(v);
+        v.load();
+      });
+    }
+
+    async function startLoop() {
+      state = STATE.QUESTION;
+      const src = R2_BASE ? `${R2_BASE}/loop.mp4` : "assets/placeholder/loop.mp4";
+      videos.loop.src = src;
+      showVideo("loop");
+      videos.loop.play();
+      await startListening();
+    }
+
+    async function startListening() {
+      state = STATE.LISTENING;
+      setStatus("écoute...");
+
+      let stream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      } catch {
+        // Mic refused → Doute
+        await playBranch("doute", "unknown");
+        return;
+      }
+
+      audioChunks = [];
+      mediaRecorder = new MediaRecorder(stream, { mimeType: "audio/webm;codecs=opus" });
+      mediaRecorder.ondataavailable = e => audioChunks.push(e.data);
+      mediaRecorder.onstop = () => classify(stream);
+      mediaRecorder.start();
+
+      // TODO: replace fixed 5s with Silero VAD detection
+      setTimeout(() => {
+        if (mediaRecorder && mediaRecorder.state === "recording") {
+          mediaRecorder.stop();
+        }
+      }, 5000);
+    }
+
+    async function classify(stream) {
+      state = STATE.CLASSIFYING;
+      setStatus("analyse...");
+      stream.getTracks().forEach(t => t.stop());
+
+      try {
+        const blob = new Blob(audioChunks, { type: "audio/webm" });
+        const form = new FormData();
+        form.append("audio", blob, "audio.webm");
+
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 8000);
+
+        const resp = await fetch(`${API_BASE}/api/classify`, {
+          method: "POST",
+          body: form,
+          signal: controller.signal,
+        });
+        clearTimeout(timeout);
+
+        const { branch, gender } = await resp.json();
+        await playBranch(branch, gender);
+      } catch {
+        await playBranch("doute", "unknown");
+      }
+    }
+
+    async function playBranch(branch, gender) {
+      state = STATE.BRANCH;
+      setStatus(`branche: ${branch}`);
+
+      const src = R2_BASE
+        ? `${R2_BASE}/${branch}.mp4`
+        : "assets/placeholder/branch.mp4";
+
+      videos.branch.src = src;
+      showVideo("branch");
+
+      if (gender === "female") {
+        // TODO: play beat audio overlay before branch
+      }
+
+      videos.branch.play();
+      videos.branch.addEventListener("ended", () => {
+        state = STATE.END;
+        setStatus("");
+        hideAll();
+      }, { once: true });
+    }
+  </script>
+</body>
+</html>
