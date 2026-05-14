@@ -88,9 +88,29 @@
   <div id="status"></div>
 
   <script>
-    // State machine: IDLE → INTRO → QUESTION → LISTENING → CLASSIFYING → BRANCH → END
+    // State machine v1: IDLE → INTRO → QUESTION → LISTENING → CLASSIFYING → BRANCH → END
+    // State machine v4: WEATHER_INIT → INTRO → INT_1 → OFFER → INT_2 → BASCULE → QUESTION → LISTENING → CLASSIFYING → BEAT → INT_4 → BRANCH → END
     const R2_BASE  = window.R2_BASE || "";
     const API_BASE = "";
+
+    // Feature flag v4 — activable via config.js : window.SCENARIO_VERSION = 'v4'
+    const SCENARIO_VERSION = window.SCENARIO_VERSION || 'v1';
+    let scenario = null;
+
+    async function loadScenario() {
+      if (SCENARIO_VERSION !== 'v4') return;
+      try {
+        const res = await fetch('/scenario.json');
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        if (data.scenario_version !== 'v4') throw new Error('version mismatch');
+        scenario = data;
+        console.info('[v4] scenario.json chargé', scenario.scenario_version);
+      } catch (e) {
+        console.warn('[v4] scenario.json non disponible, mode v1 actif', e.message);
+        scenario = null;
+      }
+    }
 
     const STATE = { IDLE:"IDLE", INTRO:"INTRO", QUESTION:"QUESTION",
                     LISTENING:"LISTENING", CLASSIFYING:"CLASSIFYING",
@@ -198,6 +218,7 @@
 
     document.getElementById("start-btn").addEventListener("click", async () => {
       consentEl.style.display = "none";
+      await loadScenario();
       await requestMicPermission();
       startIntro();
     });
