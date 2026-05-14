@@ -95,9 +95,19 @@
                     LISTENING:"LISTENING", CLASSIFYING:"CLASSIFYING",
                     BRANCH:"BRANCH", END:"END" };
 
+    const VAD_SILENCE_THRESHOLD = 0.015; // RMS normalisé 0–1 ; augmenter si bruit de fond
+    const VAD_SILENCE_DURATION  = 700;   // ms de silence après parole avant arrêt
+    const VAD_MAX_DURATION      = 8000;  // plafond de sécurité absolu en ms
+
     let state         = STATE.IDLE;
     let mediaRecorder = null;
     let audioChunks   = [];
+    let audioCtx       = null;
+    let analyser       = null;
+    let vadFrameId     = null;
+    let silenceTimer   = null;
+    let vadSafetyTimer = null;
+    let speechDetected = false;
 
     const videos = {
       intro:  document.getElementById("video-intro"),
@@ -114,6 +124,51 @@
     // ── Helpers ──────────────────────────────────────────────────────────────
 
     function setStatus(msg) { statusEl.textContent = msg; }
+
+    function stopRecording() {
+      if (vadFrameId)     { cancelAnimationFrame(vadFrameId); vadFrameId = null; }
+      if (silenceTimer)   { clearTimeout(silenceTimer);       silenceTimer = null; }
+      if (vadSafetyTimer) { clearTimeout(vadSafetyTimer);     vadSafetyTimer = null; }
+      if (analyser)       { analyser.disconnect();            analyser = null; }
+      if (audioCtx)       { audioCtx.close();                 audioCtx = null; }
+      if (mediaRecorder && mediaRecorder.state === "recording") mediaRecorder.stop();
+    }
+
+    function startVAD(stream) {
+      try {
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        audioCtx.resume();
+        const source = audioCtx.createMediaStreamSource(stream);
+        analyser = audioCtx.createAnalyser();
+        analyser.fftSize = 256;
+        analyser.smoothingTimeConstant = 0.3;
+        source.connect(analyser);
+
+        const buf = new Uint8Array(analyser.frequencyBinCount);
+
+        function tick() {
+          analyser.getByteFrequencyData(buf);
+          let sum = 0;
+          for (let i = 0; i < buf.length; i++) sum += (buf[i] / 255) ** 2;
+          const rms = Math.sqrt(sum / buf.length);
+
+          if (rms > VAD_SILENCE_THRESHOLD) {
+            speechDetected = true;
+            if (silenceTimer) { clearTimeout(silenceTimer); silenceTimer = null; }
+          } else if (speechDetected && !silenceTimer) {
+            silenceTimer = setTimeout(stopRecording, VAD_SILENCE_DURATION);
+          }
+
+          vadFrameId = requestAnimationFrame(tick);
+        }
+
+        vadFrameId = requestAnimationFrame(tick);
+        vadSafetyTimer = setTimeout(stopRecording, VAD_MAX_DURATION);
+      } catch (err) {
+        console.warn("VAD init failed, fallback timer:", err);
+        setTimeout(stopRecording, 5000);
+      }
+    }
 
     function showVideo(name) {
       Object.entries(videos).forEach(([k, v]) => v.classList.toggle("active", k === name));
@@ -204,16 +259,19 @@
         return;
       }
 
-      audioChunks = [];
+      audioChunks    = [];
+      audioCtx       = null;
+      analyser       = null;
+      vadFrameId     = null;
+      silenceTimer   = null;
+      vadSafetyTimer = null;
+      speechDetected = false;
       mediaRecorder = new MediaRecorder(stream, { mimeType: "audio/webm;codecs=opus" });
       mediaRecorder.ondataavailable = e => { if (e.data.size > 0) audioChunks.push(e.data); };
       mediaRecorder.onstop = () => classify(stream);
       mediaRecorder.start();
 
-      // TODO: replace fixed timeout with Silero VAD (étape 4)
-      setTimeout(() => {
-        if (mediaRecorder && mediaRecorder.state === "recording") mediaRecorder.stop();
-      }, 5000);
+      startVAD(stream);
     }
 
     async function classify(stream) {
