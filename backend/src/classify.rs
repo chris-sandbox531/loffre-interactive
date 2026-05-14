@@ -5,9 +5,21 @@ use axum::{
     http::StatusCode,
     response::Json,
 };
+use pitch_detection::detector::mcleod::McLeodDetector;
+use pitch_detection::detector::PitchDetector;
 use serde::Serialize;
+use tokio::io::AsyncWriteExt;
+use tokio::process::Command;
 
 use crate::mode::AppMode;
+
+const PITCH_SIZE: usize        = 1024;
+const PITCH_PADDING: usize     = PITCH_SIZE / 2;
+const PITCH_SAMPLE_RATE: usize = 16_000;
+const POWER_THRESHOLD: f32     = 5.0;
+const CLARITY_THRESHOLD: f32   = 0.7;
+const FEMALE_THRESHOLD_HZ: f32 = 180.0;
+const MALE_THRESHOLD_HZ: f32   = 150.0;
 
 #[derive(Debug, Serialize)]
 pub struct ClassifyResponse {
@@ -27,7 +39,6 @@ pub enum Branch {
 
 #[derive(Debug, Serialize, Clone, Copy)]
 #[serde(rename_all = "lowercase")]
-#[allow(dead_code)] // Male and Female unused until F0 detection is implemented
 pub enum Gender {
     Male,
     Female,
@@ -48,7 +59,7 @@ pub async fn classify_handler(
 
     let audio = audio_bytes.ok_or(StatusCode::BAD_REQUEST)?;
 
-    let gender = detect_gender(&audio);
+    let gender = detect_gender(&audio).await;
 
     let branch = match mode {
         AppMode::Public => classify_public(&audio).await.unwrap_or(Branch::Doute),
@@ -62,11 +73,91 @@ pub async fn classify_handler(
     Ok(Json(ClassifyResponse { branch, gender }))
 }
 
-fn detect_gender(audio: &[u8]) -> Gender {
-    // TODO: median F0 detection on first 2-3s via pitch-detection crate
-    // Threshold: ~165 Hz, ambiguous zone 150-180 Hz → Unknown (conservative)
-    let _ = audio;
-    Gender::Unknown
+/// Decode up to 3 s of WebM/Opus audio to mono f32 PCM at 16 kHz via ffmpeg.
+async fn decode_to_pcm(audio: &[u8]) -> anyhow::Result<Vec<f32>> {
+    let mut child = Command::new("ffmpeg")
+        .args([
+            "-v", "error",
+            "-i", "pipe:0",
+            "-f", "f32le",
+            "-ar", "16000",
+            "-ac", "1",
+            "-t", "3",
+            "pipe:1",
+        ])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()?;
+
+    if let Some(mut stdin) = child.stdin.take() {
+        stdin.write_all(audio).await?;
+        // drop closes the pipe → ffmpeg sees EOF
+    }
+
+    let output = child.wait_with_output().await?;
+    anyhow::ensure!(output.status.success(), "ffmpeg exited with {}", output.status);
+
+    let bytes = output.stdout;
+    anyhow::ensure!(bytes.len() % 4 == 0, "ffmpeg output length not a multiple of 4");
+
+    Ok(bytes
+        .chunks_exact(4)
+        .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+        .collect())
+}
+
+/// Run McLeod pitch detection on PCM samples and apply gender thresholds.
+/// Designed to be called from spawn_blocking — pure CPU work, no I/O.
+pub fn pitch_to_gender(samples: &[f32]) -> Gender {
+    if samples.len() < PITCH_SIZE {
+        return Gender::Unknown;
+    }
+
+    let mut detector = McLeodDetector::<f32>::new(PITCH_SIZE, PITCH_PADDING);
+    let mut frequencies: Vec<f32> = Vec::new();
+
+    for window in samples.windows(PITCH_SIZE).step_by(PITCH_SIZE / 2) {
+        if let Some(pitch) =
+            detector.get_pitch(window, PITCH_SAMPLE_RATE, POWER_THRESHOLD, CLARITY_THRESHOLD)
+        {
+            frequencies.push(pitch.frequency);
+        }
+    }
+
+    if frequencies.is_empty() {
+        return Gender::Unknown;
+    }
+
+    frequencies.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    let median = frequencies[frequencies.len() / 2];
+
+    if median < MALE_THRESHOLD_HZ {
+        Gender::Male
+    } else if median > FEMALE_THRESHOLD_HZ {
+        Gender::Female
+    } else {
+        Gender::Unknown
+    }
+}
+
+/// Detect speaker gender by F0 analysis. Returns Unknown on any failure.
+async fn detect_gender(audio: &[u8]) -> Gender {
+    let pcm = match decode_to_pcm(audio).await {
+        Ok(samples) => samples,
+        Err(e) => {
+            tracing::warn!("decode_to_pcm failed: {e:#}");
+            return Gender::Unknown;
+        }
+    };
+
+    match tokio::task::spawn_blocking(move || pitch_to_gender(&pcm)).await {
+        Ok(gender) => gender,
+        Err(e) => {
+            tracing::warn!("pitch_to_gender panicked: {e}");
+            Gender::Unknown
+        }
+    }
 }
 
 async fn classify_public(audio: &[u8]) -> anyhow::Result<Branch> {
@@ -185,6 +276,49 @@ fn parse_branch(s: &str) -> Option<Branch> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn sine_wave(freq: f32, sample_rate: usize, duration_secs: f32) -> Vec<f32> {
+        use std::f32::consts::PI;
+        let n = (sample_rate as f32 * duration_secs) as usize;
+        (0..n)
+            .map(|i| (2.0 * PI * freq * i as f32 / sample_rate as f32).sin())
+            .collect()
+    }
+
+    #[test]
+    fn test_pitch_to_gender_male_100hz() {
+        let s = sine_wave(100.0, PITCH_SAMPLE_RATE, 2.0);
+        assert!(matches!(pitch_to_gender(&s), Gender::Male));
+    }
+
+    #[test]
+    fn test_pitch_to_gender_female_220hz() {
+        let s = sine_wave(220.0, PITCH_SAMPLE_RATE, 2.0);
+        assert!(matches!(pitch_to_gender(&s), Gender::Female));
+    }
+
+    #[test]
+    fn test_pitch_to_gender_ambiguous_165hz() {
+        let s = sine_wave(165.0, PITCH_SAMPLE_RATE, 2.0);
+        assert!(matches!(pitch_to_gender(&s), Gender::Unknown));
+    }
+
+    #[test]
+    fn test_pitch_to_gender_silence_unknown() {
+        let s = vec![0.0f32; PITCH_SAMPLE_RATE * 2];
+        assert!(matches!(pitch_to_gender(&s), Gender::Unknown));
+    }
+
+    #[test]
+    fn test_pitch_to_gender_empty_unknown() {
+        assert!(matches!(pitch_to_gender(&[]), Gender::Unknown));
+    }
+
+    #[test]
+    fn test_pitch_to_gender_too_short_unknown() {
+        let s = vec![0.5f32; PITCH_SIZE - 1];
+        assert!(matches!(pitch_to_gender(&s), Gender::Unknown));
+    }
 
     #[test]
     fn test_parse_branch_known_values() {
