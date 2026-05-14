@@ -2,7 +2,7 @@
 
 use axum::{
     extract::{Multipart, State},
-    http::StatusCode,
+    http::{HeaderMap, StatusCode},
     response::Json,
 };
 use pitch_detection::detector::mcleod::McLeodDetector;
@@ -12,14 +12,15 @@ use tokio::io::AsyncWriteExt;
 use tokio::process::Command;
 
 use crate::mode::AppMode;
+use crate::session;
 
-const PITCH_SIZE: usize        = 1024;
-const PITCH_PADDING: usize     = PITCH_SIZE / 2;
+const PITCH_SIZE: usize = 1024;
+const PITCH_PADDING: usize = PITCH_SIZE / 2;
 const PITCH_SAMPLE_RATE: usize = 16_000;
-const POWER_THRESHOLD: f32     = 5.0;
-const CLARITY_THRESHOLD: f32   = 0.7;
+const POWER_THRESHOLD: f32 = 5.0;
+const CLARITY_THRESHOLD: f32 = 0.7;
 const FEMALE_THRESHOLD_HZ: f32 = 180.0;
-const MALE_THRESHOLD_HZ: f32   = 150.0;
+const MALE_THRESHOLD_HZ: f32 = 150.0;
 
 // ── Response types ────────────────────────────────────────────────────────────
 
@@ -65,9 +66,17 @@ pub enum BinaryAnswer {
 
 /// Extract the `audio` field bytes from a multipart request.
 async fn extract_audio(mut multipart: Multipart) -> Result<Vec<u8>, StatusCode> {
-    while let Some(field) = multipart.next_field().await.map_err(|_| StatusCode::BAD_REQUEST)? {
+    while let Some(field) = multipart
+        .next_field()
+        .await
+        .map_err(|_| StatusCode::BAD_REQUEST)?
+    {
         if field.name() == Some("audio") {
-            return Ok(field.bytes().await.map_err(|_| StatusCode::BAD_REQUEST)?.to_vec());
+            return Ok(field
+                .bytes()
+                .await
+                .map_err(|_| StatusCode::BAD_REQUEST)?
+                .to_vec());
         }
     }
     Err(StatusCode::BAD_REQUEST)
@@ -77,9 +86,11 @@ async fn extract_audio(mut multipart: Multipart) -> Result<Vec<u8>, StatusCode> 
 
 pub async fn classify_handler(
     State(mode): State<AppMode>,
+    headers: HeaderMap,
     multipart: Multipart,
 ) -> Result<Json<ClassifyResponse>, StatusCode> {
     let audio = extract_audio(multipart).await?;
+    let seed = seed_from_headers(&headers);
 
     let gender = detect_gender(&audio).await;
 
@@ -89,7 +100,7 @@ pub async fn classify_handler(
             let transcript = whisper_api(&audio).await.unwrap_or_default();
             classify_keywords(&transcript)
         }
-        AppMode::FallbackZero | AppMode::Offline => classify_offline(),
+        AppMode::FallbackZero | AppMode::Offline => classify_offline(seed),
     };
 
     Ok(Json(ClassifyResponse { branch, gender }))
@@ -125,12 +136,7 @@ pub async fn classify_binary_handler(
 async fn decode_to_pcm(audio: &[u8]) -> anyhow::Result<Vec<f32>> {
     let mut child = Command::new("ffmpeg")
         .args([
-            "-v", "error",
-            "-i", "pipe:0",
-            "-f", "f32le",
-            "-ar", "16000",
-            "-ac", "1",
-            "-t", "3",
+            "-v", "error", "-i", "pipe:0", "-f", "f32le", "-ar", "16000", "-ac", "1", "-t", "3",
             "pipe:1",
         ])
         .stdin(std::process::Stdio::piped())
@@ -144,10 +150,17 @@ async fn decode_to_pcm(audio: &[u8]) -> anyhow::Result<Vec<f32>> {
     }
 
     let output = child.wait_with_output().await?;
-    anyhow::ensure!(output.status.success(), "ffmpeg exited with {}", output.status);
+    anyhow::ensure!(
+        output.status.success(),
+        "ffmpeg exited with {}",
+        output.status
+    );
 
     let bytes = output.stdout;
-    anyhow::ensure!(bytes.len() % 4 == 0, "ffmpeg output length not a multiple of 4");
+    anyhow::ensure!(
+        bytes.len() % 4 == 0,
+        "ffmpeg output length not a multiple of 4"
+    );
 
     Ok(bytes
         .chunks_exact(4)
@@ -166,9 +179,12 @@ pub fn pitch_to_gender(samples: &[f32]) -> Gender {
     let mut frequencies: Vec<f32> = Vec::new();
 
     for window in samples.windows(PITCH_SIZE).step_by(PITCH_SIZE / 2) {
-        if let Some(pitch) =
-            detector.get_pitch(window, PITCH_SAMPLE_RATE, POWER_THRESHOLD, CLARITY_THRESHOLD)
-        {
+        if let Some(pitch) = detector.get_pitch(
+            window,
+            PITCH_SAMPLE_RATE,
+            POWER_THRESHOLD,
+            CLARITY_THRESHOLD,
+        ) {
             frequencies.push(pitch.frequency);
         }
     }
@@ -267,7 +283,11 @@ async fn claude_classify(transcript: &str) -> anyhow::Result<Branch> {
     .await??;
 
     let json: serde_json::Value = resp.json().await?;
-    let text = json["content"][0]["text"].as_str().unwrap_or("").trim().to_lowercase();
+    let text = json["content"][0]["text"]
+        .as_str()
+        .unwrap_or("")
+        .trim()
+        .to_lowercase();
 
     parse_branch(&text).ok_or_else(|| anyhow::anyhow!("unknown branch: {text}"))
 }
@@ -276,11 +296,61 @@ fn classify_keywords(transcript: &str) -> Branch {
     let text = transcript.to_lowercase();
 
     let scores = [
-        (Branch::Orgueil,  ["je", "moi", "mien", "mérite", "supérieur", "réussi", "accompli"].as_slice()),
-        (Branch::Amour,    ["amour", "aime", "eux", "elle", "lui", "ensemble", "coeur", "tendresse"].as_slice()),
-        (Branch::Doute,    ["doute", "peut-être", "sais pas", "incertain", "hésit", "pas sûr"].as_slice()),
-        (Branch::Peur,     ["peur", "effrayé", "inquiet", "angoisse", "terrifié", "crainte"].as_slice()),
-        (Branch::Mefiance, ["ment", "manipule", "méfie", "cache", "trahis", "suspect"].as_slice()),
+        (
+            Branch::Orgueil,
+            [
+                "je",
+                "moi",
+                "mien",
+                "mérite",
+                "supérieur",
+                "réussi",
+                "accompli",
+            ]
+            .as_slice(),
+        ),
+        (
+            Branch::Amour,
+            [
+                "amour",
+                "aime",
+                "eux",
+                "elle",
+                "lui",
+                "ensemble",
+                "coeur",
+                "tendresse",
+            ]
+            .as_slice(),
+        ),
+        (
+            Branch::Doute,
+            [
+                "doute",
+                "peut-être",
+                "sais pas",
+                "incertain",
+                "hésit",
+                "pas sûr",
+            ]
+            .as_slice(),
+        ),
+        (
+            Branch::Peur,
+            [
+                "peur",
+                "effrayé",
+                "inquiet",
+                "angoisse",
+                "terrifié",
+                "crainte",
+            ]
+            .as_slice(),
+        ),
+        (
+            Branch::Mefiance,
+            ["ment", "manipule", "méfie", "cache", "trahis", "suspect"].as_slice(),
+        ),
     ];
 
     let (branch, score) = scores
@@ -292,34 +362,44 @@ fn classify_keywords(transcript: &str) -> Branch {
         .max_by_key(|(_, s)| *s)
         .unwrap_or((Branch::Doute, 0));
 
-    if score == 0 { Branch::Doute } else { branch }
+    if score == 0 {
+        Branch::Doute
+    } else {
+        branch
+    }
 }
 
-fn classify_offline() -> Branch {
-    use std::time::{SystemTime, UNIX_EPOCH};
-    let seed = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.subsec_nanos())
-        .unwrap_or(0);
-
+fn classify_offline(seed: u32) -> Branch {
     // Weighted random: Doute (30%), Orgueil (25%), Amour (20%), Peur (15%), Méfiance (10%)
     match seed % 100 {
-        0..=29  => Branch::Doute,
+        0..=29 => Branch::Doute,
         30..=54 => Branch::Orgueil,
         55..=74 => Branch::Amour,
         75..=89 => Branch::Peur,
-        _       => Branch::Mefiance,
+        _ => Branch::Mefiance,
     }
+}
+
+/// Extrait la seed depuis le header X-Session-Id, ou génère une seed temporelle en fallback.
+fn seed_from_headers(headers: &HeaderMap) -> u32 {
+    if let Some(id) = headers.get("x-session-id").and_then(|v| v.to_str().ok()) {
+        return session::derive_seed(id);
+    }
+    use std::time::{SystemTime, UNIX_EPOCH};
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.subsec_nanos())
+        .unwrap_or(0)
 }
 
 fn parse_branch(s: &str) -> Option<Branch> {
     match s {
-        "orgueil"             => Some(Branch::Orgueil),
-        "amour"               => Some(Branch::Amour),
-        "doute"               => Some(Branch::Doute),
-        "peur"                => Some(Branch::Peur),
+        "orgueil" => Some(Branch::Orgueil),
+        "amour" => Some(Branch::Amour),
+        "doute" => Some(Branch::Doute),
+        "peur" => Some(Branch::Peur),
         "mefiance" | "méfiance" => Some(Branch::Mefiance),
-        _                     => None,
+        _ => None,
     }
 }
 
@@ -329,18 +409,42 @@ fn classify_binary_keywords(transcript: &str) -> BinaryAnswer {
     let lower = transcript.to_lowercase();
 
     const POSITIVE: &[&str] = &[
-        "oui", "ouais", "yes", "yeah", "ok", "okay",
-        "d'accord", "daccord", "vas-y", "vasy", "allez",
-        "bien sur", "biensur", "evidemment", "évidemment",
-        "absolument", "carrement", "carrément",
-        "volontiers", "allons-y",
+        "oui",
+        "ouais",
+        "yes",
+        "yeah",
+        "ok",
+        "okay",
+        "d'accord",
+        "daccord",
+        "vas-y",
+        "vasy",
+        "allez",
+        "bien sur",
+        "biensur",
+        "evidemment",
+        "évidemment",
+        "absolument",
+        "carrement",
+        "carrément",
+        "volontiers",
+        "allons-y",
     ];
     const NEGATIVE: &[&str] = &[
-        "non", "nope", "jamais", "pas question",
-        "surtout pas", "hors de question", "impossible",
-        "refuse", "refus", "je refuse",
-        "certainement pas", "absolument pas",
-        "en aucun cas", "no",
+        "non",
+        "nope",
+        "jamais",
+        "pas question",
+        "surtout pas",
+        "hors de question",
+        "impossible",
+        "refuse",
+        "refus",
+        "je refuse",
+        "certainement pas",
+        "absolument pas",
+        "en aucun cas",
+        "no",
     ];
 
     let pos: usize = POSITIVE.iter().filter(|kw| lower.contains(**kw)).count();
@@ -389,8 +493,8 @@ async fn claude_classify_binary(transcript: &str) -> anyhow::Result<BinaryAnswer
 
     Ok(match text.as_str() {
         "oui" | "yes" => BinaryAnswer::Yes,
-        "non" | "no"  => BinaryAnswer::No,
-        _             => BinaryAnswer::Ambiguous,
+        "non" | "no" => BinaryAnswer::No,
+        _ => BinaryAnswer::Ambiguous,
     })
 }
 
@@ -472,37 +576,58 @@ mod tests {
 
     #[test]
     fn test_classify_binary_yes_oui() {
-        assert!(matches!(classify_binary_keywords("oui bien sûr"), BinaryAnswer::Yes));
+        assert!(matches!(
+            classify_binary_keywords("oui bien sûr"),
+            BinaryAnswer::Yes
+        ));
     }
 
     #[test]
     fn test_classify_binary_yes_daccord() {
-        assert!(matches!(classify_binary_keywords("d'accord vas-y"), BinaryAnswer::Yes));
+        assert!(matches!(
+            classify_binary_keywords("d'accord vas-y"),
+            BinaryAnswer::Yes
+        ));
     }
 
     #[test]
     fn test_classify_binary_no_jamais() {
-        assert!(matches!(classify_binary_keywords("non jamais"), BinaryAnswer::No));
+        assert!(matches!(
+            classify_binary_keywords("non jamais"),
+            BinaryAnswer::No
+        ));
     }
 
     #[test]
     fn test_classify_binary_no_pas_question() {
-        assert!(matches!(classify_binary_keywords("pas question surtout pas"), BinaryAnswer::No));
+        assert!(matches!(
+            classify_binary_keywords("pas question surtout pas"),
+            BinaryAnswer::No
+        ));
     }
 
     #[test]
     fn test_classify_binary_ambiguous_empty() {
-        assert!(matches!(classify_binary_keywords(""), BinaryAnswer::Ambiguous));
+        assert!(matches!(
+            classify_binary_keywords(""),
+            BinaryAnswer::Ambiguous
+        ));
     }
 
     #[test]
     fn test_classify_binary_conflict_returns_no() {
         // neg_count (1) >= pos_count (1) → No (cf. schéma)
-        assert!(matches!(classify_binary_keywords("oui non"), BinaryAnswer::No));
+        assert!(matches!(
+            classify_binary_keywords("oui non"),
+            BinaryAnswer::No
+        ));
     }
 
     #[test]
     fn test_classify_binary_ambiguous_no_keyword() {
-        assert!(matches!(classify_binary_keywords("je suis là maintenant"), BinaryAnswer::Ambiguous));
+        assert!(matches!(
+            classify_binary_keywords("je suis là maintenant"),
+            BinaryAnswer::Ambiguous
+        ));
     }
 }

@@ -24,6 +24,26 @@
     video { width: 100%; display: none; }
     video.active { display: block; }
 
+    #video-wrap { position: relative; width: 100%; }
+
+    #pool-overlay {
+      position: absolute;
+      top: 0; left: 0;
+      width: 100%; height: 100%;
+      display: none;
+      mix-blend-mode: screen;
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    #glitch-canvas {
+      position: absolute;
+      top: 0; left: 0;
+      width: 100%; height: 100%;
+      display: none;
+      pointer-events: none;
+    }
+
     #consent { padding: 2rem; }
     #consent h1 { font-size: 2rem; margin-bottom: 1rem; letter-spacing: 0.1em; }
     #consent p { color: #aaa; margin-bottom: 2rem; line-height: 1.6; max-width: 480px; margin-left: auto; margin-right: auto; }
@@ -79,11 +99,15 @@
       <a href="https://2z1t.fr/legal?lang=fr" target="_blank" rel="noopener noreferrer" style="display:block;margin-top:2rem;font-size:0.7rem;color:#444;letter-spacing:0.05em;text-decoration:none;">Mentions légales</a>
     </div>
 
-    <video id="video-intro"  playsinline></video>
-    <video id="video-loop"   playsinline loop></video>
-    <video id="video-player" playsinline></video>
-    <video id="video-branch" playsinline></video>
-    <audio id="beat" preload="auto"></audio>
+    <div id="video-wrap">
+      <video id="video-intro"  playsinline></video>
+      <video id="video-loop"   playsinline loop></video>
+      <video id="video-player" playsinline></video>
+      <video id="video-branch" playsinline></video>
+      <audio id="beat" preload="auto"></audio>
+      <video id="pool-overlay" playsinline muted></video>
+      <canvas id="glitch-canvas"></canvas>
+    </div>
   </div>
 
   <div id="spinner"></div>
@@ -151,6 +175,16 @@
 
     // Preloaded branch video elements, keyed by branch name
     const preloaded = new Map();
+
+    // v4 pool overlay
+    let poolOverlayClips = {};
+    const poolOverlayEl  = document.getElementById("pool-overlay");
+    let   activePool     = null;
+
+    // v4 glitch canvas
+    let glitchTimerId = null;
+    const glitchCanvas = document.getElementById("glitch-canvas");
+    const glitchCtx    = glitchCanvas.getContext("2d");
 
     // ── Helpers ──────────────────────────────────────────────────────────────
 
@@ -372,6 +406,8 @@
       state = STATE.END;
       setStatus("");
       hideAll();
+      hidePoolOverlay();
+      stopGlitch();
     }
 
     function fallbackDoute(reason) {
@@ -379,9 +415,122 @@
       playBranch("doute", "unknown");
     }
 
+    // ── v4 Session ───────────────────────────────────────────────────────────
+
+    async function initSession() {
+      try {
+        const resp = await fetch('/api/session');
+        if (resp.ok) {
+          const { session_id, seed } = await resp.json();
+          session.session_id = session_id;
+          session.seed       = seed;
+        }
+      } catch (_) {}
+      if (!session.seed) {
+        session.session_id = Math.random().toString(36).slice(2);
+        session.seed       = (Math.random() * 0xFFFFFFFF) >>> 0;
+      }
+    }
+
+    // ── v4 Pool overlay ──────────────────────────────────────────────────────
+
+    function seededShuffle(arr, seed) {
+      const a = [...arr];
+      let s = seed >>> 0;
+      for (let i = a.length - 1; i > 0; i--) {
+        s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+        const j = s % (i + 1);
+        [a[i], a[j]] = [a[j], a[i]];
+      }
+      return a;
+    }
+
+    function initPoolOverlays() {
+      if (!scenario?.clip_pools) return;
+      Object.entries(scenario.clip_pools).forEach(([name, pool]) => {
+        const urls = pool.clips.map(c => R2_BASE ? `${R2_BASE}/${c.r2_key}` : c.src);
+        poolOverlayClips[name] = pool.shuffle ? seededShuffle(urls, session.seed) : urls;
+      });
+    }
+
+    function showPoolOverlay(poolName) {
+      const pool  = scenario?.clip_pools?.[poolName];
+      const clips = poolOverlayClips[poolName];
+      if (!pool || !clips?.length) return;
+      activePool = poolName;
+
+      poolOverlayEl.src   = clips[0];
+      poolOverlayEl.loop  = true;
+      poolOverlayEl.style.opacity    = '0';
+      poolOverlayEl.style.transition = `opacity ${pool.fade_ms ?? 200}ms`;
+      poolOverlayEl.style.display    = 'block';
+      poolOverlayEl.play().catch(() => {});
+
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        poolOverlayEl.style.opacity = String(pool.opacity ?? 0.35);
+      }));
+    }
+
+    function hidePoolOverlay() {
+      if (!activePool) return;
+      const fadeMs = scenario?.clip_pools?.[activePool]?.fade_ms ?? 200;
+      activePool = null;
+      poolOverlayEl.style.transition = `opacity ${fadeMs}ms`;
+      poolOverlayEl.style.opacity    = '0';
+      setTimeout(() => {
+        poolOverlayEl.style.display = 'none';
+        poolOverlayEl.pause();
+        poolOverlayEl.src = '';
+      }, fadeMs);
+    }
+
+    // ── v4 Glitch canvas ─────────────────────────────────────────────────────
+
+    function startGlitch(cfg, videoEl) {
+      if (!cfg?.enabled) return;
+      stopGlitch();
+      glitchCanvas.width  = glitchCanvas.offsetWidth  || 960;
+      glitchCanvas.height = glitchCanvas.offsetHeight || 540;
+      glitchCanvas.style.display = 'block';
+
+      function doGlitch() {
+        if (Math.random() > cfg.probability_per_frame) {
+          glitchTimerId = setTimeout(doGlitch, cfg.interval_s * 1000);
+          return;
+        }
+        try {
+          glitchCtx.drawImage(videoEl, 0, 0, glitchCanvas.width, glitchCanvas.height);
+        } catch (_) {
+          glitchTimerId = setTimeout(doGlitch, cfg.interval_s * 1000);
+          return;
+        }
+        const img = glitchCtx.getImageData(0, 0, glitchCanvas.width, glitchCanvas.height);
+        const d   = img.data;
+        for (let i = 0; i < d.length; i += 4) {
+          if (Math.random() < cfg.intensity) {
+            d[i]   = Math.min(255, d[i]   + (Math.random() - 0.5) * 255);
+            d[i+1] = Math.min(255, d[i+1] + (Math.random() - 0.5) * 255);
+            d[i+2] = Math.min(255, d[i+2] + (Math.random() - 0.5) * 255);
+          }
+        }
+        glitchCtx.putImageData(img, cfg.color_shift_px ?? 0, 0);
+        glitchTimerId = setTimeout(() => {
+          glitchCtx.clearRect(0, 0, glitchCanvas.width, glitchCanvas.height);
+          glitchTimerId = setTimeout(doGlitch, cfg.interval_s * 1000);
+        }, (1000 / 60) * (cfg.duration_frames ?? 2));
+      }
+      doGlitch();
+    }
+
+    function stopGlitch() {
+      if (glitchTimerId) { clearTimeout(glitchTimerId); glitchTimerId = null; }
+      glitchCanvas.style.display = 'none';
+      glitchCtx.clearRect(0, 0, glitchCanvas.width, glitchCanvas.height);
+    }
+
     // ── v4 Player ─────────────────────────────────────────────────────────────
 
-    function startV4() {
+    async function startV4() {
       session  = {};
       v4SeqIdx = 0;
 
@@ -402,6 +551,8 @@
       if (dbg.force_branch        && !session.branch)      session.branch       = dbg.force_branch;
       if (dbg.force_gender        && !session.gender)      session.gender       = dbg.force_gender;
 
+      await initSession();
+      initPoolOverlays();
       preloadBranches();
       v4Advance();
     }
@@ -440,13 +591,24 @@
       const el = step.loop ? videos.loop : videos.player;
       el.src   = v4Url(step);
       el.loop  = !!step.loop;
-      el.onerror = () => v4Advance();
+      el.onerror = () => { hidePoolOverlay(); v4Advance(); };
       showVideo(step.loop ? 'loop' : 'player');
-      el.play().catch(() => v4Advance());
+
+      // Pool overlay fixe (ex: offer → pool_b)
+      if (step.pool_overlay) showPoolOverlay(step.pool_overlay);
+      // Pool overlay dynamique (ex: question → pool_a si int2=yes, pool_b sinon)
+      if (step.overlay?.pool_source === 'session.int2_answer') {
+        const pName = session.int2_answer === 'yes'
+          ? step.overlay.pool_yes
+          : step.overlay.pool_no;
+        showPoolOverlay(pName);
+      }
+
+      el.play().catch(() => { hidePoolOverlay(); v4Advance(); });
       if (step.loop) {
-        v4Advance(); // boucle → avance immédiatement, vidéo tourne en fond
+        v4Advance(); // boucle → avance immédiatement, overlay reste actif
       } else {
-        el.addEventListener('ended', v4Advance, { once: true });
+        el.addEventListener('ended', () => { hidePoolOverlay(); v4Advance(); }, { once: true });
       }
     }
 
@@ -509,8 +671,9 @@
         const ctrl  = new AbortController();
         const timer = setTimeout(() => ctrl.abort(), step.vad?.max_duration_ms ?? 8000);
 
+        const hdrs = session.session_id ? { 'X-Session-Id': session.session_id } : {};
         const resp = await fetch(`${API_BASE}/api/classify_binary`, {
-          method: "POST", body: form, signal: ctrl.signal
+          method: "POST", body: form, signal: ctrl.signal, headers: hdrs
         });
         clearTimeout(timer);
 
@@ -565,8 +728,9 @@
         const ctrl  = new AbortController();
         const timer = setTimeout(() => ctrl.abort(), step.timeout_ms ?? 8000);
 
+        const hdrs = session.session_id ? { 'X-Session-Id': session.session_id } : {};
         const resp = await fetch(`${API_BASE}${step.api_endpoint}`, {
-          method: "POST", body: form, signal: ctrl.signal
+          method: "POST", body: form, signal: ctrl.signal, headers: hdrs
         });
         clearTimeout(timer);
 
@@ -578,6 +742,7 @@
         session[step.session_gender_flag] = step.on_error_defaults.gender;
       }
 
+      hidePoolOverlay();
       showSpinner(false);
       v4Advance();
     }
@@ -618,7 +783,12 @@
 
       showVideo('branch');
       videos.branch.play().catch(() => endExperience());
-      videos.branch.addEventListener('ended', endExperience, { once: true });
+
+      if (step.glitch_overlay_enabled_for?.includes(branchKey) && branchDef.glitch) {
+        startGlitch(branchDef.glitch, videos.branch);
+      }
+
+      videos.branch.addEventListener('ended', () => { stopGlitch(); endExperience(); }, { once: true });
     }
   </script>
 </body>
