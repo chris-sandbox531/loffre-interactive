@@ -1,4 +1,4 @@
-//! Backend Axum pour L'OFFRE — endpoint /api/classify
+//! Backend Axum pour L'OFFRE — endpoints /api/classify et /api/classify_binary
 
 use axum::{Router, routing::post};
 use tower_http::cors::CorsLayer;
@@ -19,7 +19,8 @@ async fn main() -> anyhow::Result<()> {
     tracing::info!("Starting in mode: {:?}", mode);
 
     let app = Router::new()
-        .route("/api/classify", post(classify::classify_handler))
+        .route("/api/classify",        post(classify::classify_handler))
+        .route("/api/classify_binary", post(classify::classify_binary_handler))
         .layer(CorsLayer::permissive())
         .with_state(mode);
 

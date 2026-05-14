@@ -79,8 +79,9 @@
       <a href="https://2z1t.fr/legal?lang=fr" target="_blank" rel="noopener noreferrer" style="display:block;margin-top:2rem;font-size:0.7rem;color:#444;letter-spacing:0.05em;text-decoration:none;">Mentions légales</a>
     </div>
 
-    <video id="video-intro" playsinline></video>
-    <video id="video-loop"  playsinline loop></video>
+    <video id="video-intro"  playsinline></video>
+    <video id="video-loop"   playsinline loop></video>
+    <video id="video-player" playsinline></video>
     <video id="video-branch" playsinline></video>
     <audio id="beat" preload="auto"></audio>
   </div>
@@ -115,7 +116,10 @@
 
     const STATE = { IDLE:"IDLE", INTRO:"INTRO", QUESTION:"QUESTION",
                     LISTENING:"LISTENING", CLASSIFYING:"CLASSIFYING",
-                    BRANCH:"BRANCH", END:"END" };
+                    BRANCH:"BRANCH", END:"END",
+                    // v4
+                    INT_1:"INT_1", OFFER:"OFFER", INT_2:"INT_2",
+                    BASCULE:"BASCULE", INT_4:"INT_4" };
 
     const VAD_SILENCE_THRESHOLD = 0.015; // RMS normalisé 0–1 ; augmenter si bruit de fond
     const VAD_SILENCE_DURATION  = 700;   // ms de silence après parole avant arrêt
@@ -131,9 +135,14 @@
     let vadSafetyTimer = null;
     let speechDetected = false;
 
+    // v4 session state
+    let session    = {};
+    let v4SeqIdx   = 0;
+
     const videos = {
       intro:  document.getElementById("video-intro"),
       loop:   document.getElementById("video-loop"),
+      player: document.getElementById("video-player"),
       branch: document.getElementById("video-branch"),
     };
     const spinnerEl = document.getElementById("spinner");
@@ -221,7 +230,8 @@
       consentEl.style.display = "none";
       await loadScenario();
       await requestMicPermission();
-      startIntro();
+      if (scenario) startV4();
+      else          startIntro();
     });
 
     async function requestMicPermission() {
@@ -367,6 +377,248 @@
     function fallbackDoute(reason) {
       if (reason) setStatus(reason);
       playBranch("doute", "unknown");
+    }
+
+    // ── v4 Player ─────────────────────────────────────────────────────────────
+
+    function startV4() {
+      session  = {};
+      v4SeqIdx = 0;
+
+      // URL params (dev/QA) — priorité sur scenario.debug
+      const p = new URLSearchParams(window.location.search);
+      const keyMap = { int1: 'int1_answer', int2: 'int2_answer', int4: 'int4_answer' };
+      ['weather','branch','gender','int1','int2','int4'].forEach(k => {
+        const v = p.get(k);
+        if (v) session[keyMap[k] || k] = v;
+      });
+
+      // scenario.debug overrides (priorité moindre que les URL params)
+      const dbg = scenario.debug || {};
+      if (dbg.force_weather_state && !session.weather)     session.weather      = dbg.force_weather_state;
+      if (dbg.force_int1_answer   && !session.int1_answer) session.int1_answer  = dbg.force_int1_answer;
+      if (dbg.force_int2_answer   && !session.int2_answer) session.int2_answer  = dbg.force_int2_answer;
+      if (dbg.force_int4_answer   && !session.int4_answer) session.int4_answer  = dbg.force_int4_answer;
+      if (dbg.force_branch        && !session.branch)      session.branch       = dbg.force_branch;
+      if (dbg.force_gender        && !session.gender)      session.gender       = dbg.force_gender;
+
+      preloadBranches();
+      v4Advance();
+    }
+
+    function v4Advance() {
+      if (v4SeqIdx >= scenario.sequence.length) { endExperience(); return; }
+      const step = scenario.sequence[v4SeqIdx++];
+      v4Dispatch(step);
+    }
+
+    function v4Dispatch(step) {
+      switch (step.type) {
+        case 'weather_check':      v4DoWeatherCheck(step);      break;
+        case 'consent_screen':     v4Advance();                  break;
+        case 'video':              v4DoVideo(step);              break;
+        case 'binary_interaction': v4DoBinaryInteraction(step);  break;
+        case 'recording':          v4DoRecording(step);          break;
+        case 'conditional_audio':  v4DoConditionalAudio(step);   break;
+        case 'branch_video':       v4DoBranchVideo(step);        break;
+        case 'end':                endExperience();               break;
+        default:                   v4Advance();                  break;
+      }
+    }
+
+    function v4Url(step) {
+      return R2_BASE ? `${R2_BASE}/${step.r2_key}` : step.src;
+    }
+
+    async function v4DoWeatherCheck(step) {
+      if (!session.weather) session.weather = step.fallback_state || 'neutral';
+      // Phase 3 : appel Open-Meteo ici
+      v4Advance();
+    }
+
+    function v4DoVideo(step) {
+      const el = step.loop ? videos.loop : videos.player;
+      el.src   = v4Url(step);
+      el.loop  = !!step.loop;
+      el.onerror = () => v4Advance();
+      showVideo(step.loop ? 'loop' : 'player');
+      el.play().catch(() => v4Advance());
+      if (step.loop) {
+        v4Advance(); // boucle → avance immédiatement, vidéo tourne en fond
+      } else {
+        el.addEventListener('ended', v4Advance, { once: true });
+      }
+    }
+
+    async function v4DoBinaryInteraction(step) {
+      if (session[step.session_flag]) { v4Advance(); return; }
+
+      await new Promise(resolve => {
+        videos.player.src  = v4Url(step);
+        videos.player.loop = false;
+        videos.player.onerror = resolve;
+        videos.player.addEventListener('ended', resolve, { once: true });
+        showVideo('player');
+        videos.player.play().catch(resolve);
+      });
+
+      const answer = await v4RecordBinary(step);
+      session[step.session_flag] = answer;
+      v4Advance();
+    }
+
+    async function v4RecordBinary(step) {
+      setStatus("écoute...");
+      let stream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      } catch {
+        return step.on_error_default;
+      }
+
+      audioChunks    = [];
+      speechDetected = false;
+      vadFrameId     = null;
+      silenceTimer   = null;
+      vadSafetyTimer = null;
+
+      mediaRecorder = new MediaRecorder(stream, { mimeType: "audio/webm;codecs=opus" });
+      mediaRecorder.ondataavailable = e => { if (e.data.size > 0) audioChunks.push(e.data); };
+
+      await new Promise(resolve => {
+        mediaRecorder.onstop = resolve;
+        mediaRecorder.start();
+        startVAD(stream);
+      });
+
+      setStatus("");
+      showSpinner(true);
+      stream.getTracks().forEach(t => t.stop());
+
+      const answer = await v4ClassifyBinary(step);
+      showSpinner(false);
+      return answer;
+    }
+
+    async function v4ClassifyBinary(step) {
+      try {
+        const blob = new Blob(audioChunks, { type: "audio/webm" });
+        const form = new FormData();
+        form.append("audio", blob, "audio.webm");
+
+        const ctrl  = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), step.vad?.max_duration_ms ?? 8000);
+
+        const resp = await fetch(`${API_BASE}/api/classify_binary`, {
+          method: "POST", body: form, signal: ctrl.signal
+        });
+        clearTimeout(timer);
+
+        const { answer } = await resp.json();
+        return (answer === "yes" || answer === "no") ? answer : step.on_error_default;
+      } catch {
+        return step.on_error_default;
+      }
+    }
+
+    async function v4DoRecording(step) {
+      if (session[step.session_branch_flag]) { v4Advance(); return; }
+
+      state = STATE.LISTENING;
+      setStatus("écoute...");
+
+      let stream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      } catch {
+        session[step.session_branch_flag] = step.on_error_defaults.branch;
+        session[step.session_gender_flag] = step.on_error_defaults.gender;
+        v4Advance();
+        return;
+      }
+
+      audioChunks    = [];
+      speechDetected = false;
+      vadFrameId     = null;
+      silenceTimer   = null;
+      vadSafetyTimer = null;
+
+      mediaRecorder = new MediaRecorder(stream, { mimeType: "audio/webm;codecs=opus" });
+      mediaRecorder.ondataavailable = e => { if (e.data.size > 0) audioChunks.push(e.data); };
+
+      await new Promise(resolve => {
+        mediaRecorder.onstop = resolve;
+        mediaRecorder.start();
+        startVAD(stream);
+      });
+
+      state = STATE.CLASSIFYING;
+      setStatus("");
+      showSpinner(true);
+      stream.getTracks().forEach(t => t.stop());
+
+      try {
+        const blob = new Blob(audioChunks, { type: "audio/webm" });
+        const form = new FormData();
+        form.append("audio", blob, "audio.webm");
+
+        const ctrl  = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), step.timeout_ms ?? 8000);
+
+        const resp = await fetch(`${API_BASE}${step.api_endpoint}`, {
+          method: "POST", body: form, signal: ctrl.signal
+        });
+        clearTimeout(timer);
+
+        const data = await resp.json();
+        session[step.session_branch_flag] = data.branch;
+        session[step.session_gender_flag] = data.gender;
+      } catch {
+        session[step.session_branch_flag] = step.on_error_defaults.branch;
+        session[step.session_gender_flag] = step.on_error_defaults.gender;
+      }
+
+      showSpinner(false);
+      v4Advance();
+    }
+
+    async function v4DoConditionalAudio(step) {
+      const { flag, operator, value } = step.condition;
+      const key       = flag.startsWith('session.') ? flag.slice(8) : flag;
+      const triggered = operator === 'equals' && session[key] === value;
+
+      if (triggered) {
+        document.getElementById("beat").src = v4Url(step);
+        await playBeat();
+      }
+      v4Advance();
+    }
+
+    function v4DoBranchVideo(step) {
+      state = STATE.BRANCH;
+      showSpinner(false);
+      setStatus("");
+
+      const branchKey = session.branch || 'doute';
+      const branches  = scenario.branches || {};
+      const branchDef = branches[branchKey] || branches['doute'];
+      if (!branchDef) { endExperience(); return; }
+
+      const filter = session.int4_answer === 'no'
+        ? (branchDef.filter_int4_no || branchDef.filter || '')
+        : (branchDef.filter || '');
+
+      const preloadedSrc         = preloaded.get(branchKey)?.src;
+      videos.branch.src          = preloadedSrc || (R2_BASE ? `${R2_BASE}/${branchDef.r2_key}` : branchDef.src);
+      videos.branch.style.filter = filter;
+      videos.branch.onerror      = () => {
+        videos.branch.src = `assets/placeholder/${branchKey}.mp4`;
+        videos.branch.play().catch(() => endExperience());
+      };
+
+      showVideo('branch');
+      videos.branch.play().catch(() => endExperience());
+      videos.branch.addEventListener('ended', endExperience, { once: true });
     }
   </script>
 </body>
