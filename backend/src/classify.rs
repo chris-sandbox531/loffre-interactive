@@ -1,4 +1,4 @@
-//! Handler POST /api/classify — reçoit un blob audio, retourne { branch, gender }.
+//! Handlers POST /api/classify et POST /api/classify_binary.
 
 use axum::{
     extract::{Multipart, State},
@@ -20,6 +20,8 @@ const POWER_THRESHOLD: f32     = 5.0;
 const CLARITY_THRESHOLD: f32   = 0.7;
 const FEMALE_THRESHOLD_HZ: f32 = 180.0;
 const MALE_THRESHOLD_HZ: f32   = 150.0;
+
+// ── Response types ────────────────────────────────────────────────────────────
 
 #[derive(Debug, Serialize)]
 pub struct ClassifyResponse {
@@ -45,19 +47,39 @@ pub enum Gender {
     Unknown,
 }
 
-pub async fn classify_handler(
-    State(mode): State<AppMode>,
-    mut multipart: Multipart,
-) -> Result<Json<ClassifyResponse>, StatusCode> {
-    let mut audio_bytes: Option<Vec<u8>> = None;
+#[derive(Debug, Serialize)]
+pub struct BinaryClassifyResponse {
+    answer: BinaryAnswer,
+    transcript: String,
+}
 
+#[derive(Debug, Serialize, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum BinaryAnswer {
+    Yes,
+    No,
+    Ambiguous,
+}
+
+// ── Shared helpers ────────────────────────────────────────────────────────────
+
+/// Extract the `audio` field bytes from a multipart request.
+async fn extract_audio(mut multipart: Multipart) -> Result<Vec<u8>, StatusCode> {
     while let Some(field) = multipart.next_field().await.map_err(|_| StatusCode::BAD_REQUEST)? {
         if field.name() == Some("audio") {
-            audio_bytes = Some(field.bytes().await.map_err(|_| StatusCode::BAD_REQUEST)?.to_vec());
+            return Ok(field.bytes().await.map_err(|_| StatusCode::BAD_REQUEST)?.to_vec());
         }
     }
+    Err(StatusCode::BAD_REQUEST)
+}
 
-    let audio = audio_bytes.ok_or(StatusCode::BAD_REQUEST)?;
+// ── Handlers ─────────────────────────────────────────────────────────────────
+
+pub async fn classify_handler(
+    State(mode): State<AppMode>,
+    multipart: Multipart,
+) -> Result<Json<ClassifyResponse>, StatusCode> {
+    let audio = extract_audio(multipart).await?;
 
     let gender = detect_gender(&audio).await;
 
@@ -72,6 +94,32 @@ pub async fn classify_handler(
 
     Ok(Json(ClassifyResponse { branch, gender }))
 }
+
+pub async fn classify_binary_handler(
+    State(mode): State<AppMode>,
+    multipart: Multipart,
+) -> Result<Json<BinaryClassifyResponse>, StatusCode> {
+    let audio = extract_audio(multipart).await?;
+
+    match mode {
+        AppMode::Offline | AppMode::FallbackZero => Ok(Json(BinaryClassifyResponse {
+            answer: BinaryAnswer::Ambiguous,
+            transcript: String::new(),
+        })),
+        AppMode::FallbackLow | AppMode::Public => {
+            let transcript = whisper_api(&audio).await.unwrap_or_default();
+            let mut answer = classify_binary_keywords(&transcript);
+            if answer == BinaryAnswer::Ambiguous && matches!(mode, AppMode::Public) {
+                answer = claude_classify_binary(&transcript)
+                    .await
+                    .unwrap_or(BinaryAnswer::Ambiguous);
+            }
+            Ok(Json(BinaryClassifyResponse { answer, transcript }))
+        }
+    }
+}
+
+// ── Audio decoding / gender ───────────────────────────────────────────────────
 
 /// Decode up to 3 s of WebM/Opus audio to mono f32 PCM at 16 kHz via ffmpeg.
 async fn decode_to_pcm(audio: &[u8]) -> anyhow::Result<Vec<f32>> {
@@ -159,6 +207,8 @@ async fn detect_gender(audio: &[u8]) -> Gender {
         }
     }
 }
+
+// ── Classification — question ouverte ────────────────────────────────────────
 
 async fn classify_public(audio: &[u8]) -> anyhow::Result<Branch> {
     let transcript = whisper_api(audio).await?;
@@ -264,14 +314,87 @@ fn classify_offline() -> Branch {
 
 fn parse_branch(s: &str) -> Option<Branch> {
     match s {
-        "orgueil"  => Some(Branch::Orgueil),
-        "amour"    => Some(Branch::Amour),
-        "doute"    => Some(Branch::Doute),
-        "peur"     => Some(Branch::Peur),
+        "orgueil"             => Some(Branch::Orgueil),
+        "amour"               => Some(Branch::Amour),
+        "doute"               => Some(Branch::Doute),
+        "peur"                => Some(Branch::Peur),
         "mefiance" | "méfiance" => Some(Branch::Mefiance),
-        _ => None,
+        _                     => None,
     }
 }
+
+// ── Classification — binaire (oui/non) ───────────────────────────────────────
+
+fn classify_binary_keywords(transcript: &str) -> BinaryAnswer {
+    let lower = transcript.to_lowercase();
+
+    const POSITIVE: &[&str] = &[
+        "oui", "ouais", "yes", "yeah", "ok", "okay",
+        "d'accord", "daccord", "vas-y", "vasy", "allez",
+        "bien sur", "biensur", "evidemment", "évidemment",
+        "absolument", "carrement", "carrément",
+        "volontiers", "allons-y",
+    ];
+    const NEGATIVE: &[&str] = &[
+        "non", "nope", "jamais", "pas question",
+        "surtout pas", "hors de question", "impossible",
+        "refuse", "refus", "je refuse",
+        "certainement pas", "absolument pas",
+        "en aucun cas", "no",
+    ];
+
+    let pos: usize = POSITIVE.iter().filter(|kw| lower.contains(**kw)).count();
+    let neg: usize = NEGATIVE.iter().filter(|kw| lower.contains(**kw)).count();
+
+    // Règle : positif strict (pos > neg) → Yes ; négatif au moins égal (neg >= pos) → No ; aucun match → Ambiguous
+    if pos >= 1 && pos > neg {
+        BinaryAnswer::Yes
+    } else if neg >= 1 && neg >= pos {
+        BinaryAnswer::No
+    } else {
+        BinaryAnswer::Ambiguous
+    }
+}
+
+async fn claude_classify_binary(transcript: &str) -> anyhow::Result<BinaryAnswer> {
+    let api_key = std::env::var("ANTHROPIC_API_KEY")?;
+    let client = reqwest::Client::new();
+
+    let body = serde_json::json!({
+        "model": "claude-haiku-4-5-20251001",
+        "max_tokens": 5,
+        "temperature": 0.1,
+        "messages": [{"role": "user", "content":
+            format!("L'utilisateur a dit : \"{transcript}\". Réponds uniquement par 'oui' ou 'non'.")
+        }]
+    });
+
+    let resp = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        client
+            .post("https://api.anthropic.com/v1/messages")
+            .header("x-api-key", api_key)
+            .header("anthropic-version", "2023-06-01")
+            .json(&body)
+            .send(),
+    )
+    .await??;
+
+    let json: serde_json::Value = resp.json().await?;
+    let text = json["content"][0]["text"]
+        .as_str()
+        .unwrap_or("")
+        .trim()
+        .to_lowercase();
+
+    Ok(match text.as_str() {
+        "oui" | "yes" => BinaryAnswer::Yes,
+        "non" | "no"  => BinaryAnswer::No,
+        _             => BinaryAnswer::Ambiguous,
+    })
+}
+
+// ── Tests ─────────────────────────────────────────────────────────────────────
 
 #[cfg(test)]
 mod tests {
@@ -345,5 +468,41 @@ mod tests {
     fn test_classify_keywords_empty_returns_doute() {
         let branch = classify_keywords("");
         assert!(matches!(branch, Branch::Doute));
+    }
+
+    #[test]
+    fn test_classify_binary_yes_oui() {
+        assert!(matches!(classify_binary_keywords("oui bien sûr"), BinaryAnswer::Yes));
+    }
+
+    #[test]
+    fn test_classify_binary_yes_daccord() {
+        assert!(matches!(classify_binary_keywords("d'accord vas-y"), BinaryAnswer::Yes));
+    }
+
+    #[test]
+    fn test_classify_binary_no_jamais() {
+        assert!(matches!(classify_binary_keywords("non jamais"), BinaryAnswer::No));
+    }
+
+    #[test]
+    fn test_classify_binary_no_pas_question() {
+        assert!(matches!(classify_binary_keywords("pas question surtout pas"), BinaryAnswer::No));
+    }
+
+    #[test]
+    fn test_classify_binary_ambiguous_empty() {
+        assert!(matches!(classify_binary_keywords(""), BinaryAnswer::Ambiguous));
+    }
+
+    #[test]
+    fn test_classify_binary_conflict_returns_no() {
+        // neg_count (1) >= pos_count (1) → No (cf. schéma)
+        assert!(matches!(classify_binary_keywords("oui non"), BinaryAnswer::No));
+    }
+
+    #[test]
+    fn test_classify_binary_ambiguous_no_keyword() {
+        assert!(matches!(classify_binary_keywords("je suis là maintenant"), BinaryAnswer::Ambiguous));
     }
 }
