@@ -81,6 +81,7 @@
     <video id="video-intro" playsinline></video>
     <video id="video-loop"  playsinline loop></video>
     <video id="video-branch" playsinline></video>
+    <audio id="beat" preload="auto"></audio>
   </div>
 
   <div id="spinner"></div>
@@ -170,6 +171,15 @@
       }
     }
 
+    function playBeat() {
+      return new Promise(resolve => {
+        const beat = document.getElementById("beat");
+        beat.onended = resolve;
+        beat.onerror = resolve;
+        beat.play().catch(resolve);
+      });
+    }
+
     function showVideo(name) {
       Object.entries(videos).forEach(([k, v]) => v.classList.toggle("active", k === name));
     }
@@ -225,6 +235,7 @@
         v.load();
         preloaded.set(b, v);
       });
+      document.getElementById("beat").src = mediaUrl("beat_f.mp3");
     }
 
     function startLoop() {
@@ -302,7 +313,7 @@
       }
     }
 
-    function playBranch(branch, gender) {
+    async function playBranch(branch, gender) {
       state = STATE.BRANCH;
       showSpinner(false);
       setStatus("");
@@ -318,7 +329,7 @@
       showVideo("branch");
 
       if (gender === "female") {
-        // TODO: play beat_f.mp3 overlay before branch (étape 6)
+        await playBeat();
       }
 
       videos.branch.play().catch(() => endExperience());
