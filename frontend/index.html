@@ -135,7 +135,7 @@
     async function loadScenario() {
       if (SCENARIO_VERSION !== 'v4') return;
       try {
-        const res = await fetch('/scenario.json');
+        const res = await fetch('/scenario.json', { cache: 'no-store' });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
         if (data.scenario_version !== 'v4') throw new Error('version mismatch');
