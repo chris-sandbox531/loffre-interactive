@@ -161,12 +161,16 @@
     let state         = STATE.IDLE;
     let mediaRecorder = null;
     let audioChunks   = [];
-    let audioCtx       = null;
-    let analyser       = null;
+    let vadCtx         = null;
+    let vadAnalyser    = null;
     let vadFrameId     = null;
     let silenceTimer   = null;
     let vadSafetyTimer = null;
     let speechDetected = false;
+
+    // ── Spatial audio (Phase 4) ──────────────────────────────────────────────
+    let spatialCtx    = null;
+    const spatialNodes = new Map(); // elementId → { srcNode, gainNode, pannerNode, hpfNode }
 
     // v4 session state
     let session    = {};
@@ -213,25 +217,25 @@
       if (vadFrameId)     { cancelAnimationFrame(vadFrameId); vadFrameId = null; }
       if (silenceTimer)   { clearTimeout(silenceTimer);       silenceTimer = null; }
       if (vadSafetyTimer) { clearTimeout(vadSafetyTimer);     vadSafetyTimer = null; }
-      if (analyser)       { analyser.disconnect();            analyser = null; }
-      if (audioCtx)       { audioCtx.close();                 audioCtx = null; }
+      if (vadAnalyser)    { vadAnalyser.disconnect();          vadAnalyser = null; }
+      if (vadCtx)         { vadCtx.close();                   vadCtx = null; }
       if (mediaRecorder && mediaRecorder.state === "recording") mediaRecorder.stop();
     }
 
     function startVAD(stream) {
       try {
-        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-        audioCtx.resume();
-        const source = audioCtx.createMediaStreamSource(stream);
-        analyser = audioCtx.createAnalyser();
-        analyser.fftSize = 256;
-        analyser.smoothingTimeConstant = 0.3;
-        source.connect(analyser);
+        vadCtx = new (window.AudioContext || window.webkitAudioContext)();
+        vadCtx.resume();
+        const source = vadCtx.createMediaStreamSource(stream);
+        vadAnalyser = vadCtx.createAnalyser();
+        vadAnalyser.fftSize = 256;
+        vadAnalyser.smoothingTimeConstant = 0.3;
+        source.connect(vadAnalyser);
 
-        const buf = new Uint8Array(analyser.frequencyBinCount);
+        const buf = new Uint8Array(vadAnalyser.frequencyBinCount);
 
         function tick() {
-          analyser.getByteFrequencyData(buf);
+          vadAnalyser.getByteFrequencyData(buf);
           let sum = 0;
           for (let i = 0; i < buf.length; i++) sum += (buf[i] / 255) ** 2;
           const rms = Math.sqrt(sum / buf.length);
@@ -260,6 +264,67 @@
         beat.onended = resolve;
         beat.onerror = resolve;
         beat.play().catch(resolve);
+      });
+    }
+
+    // ── Spatial audio engine (Phase 4) ──────────────────────────────────────
+
+    function initSpatialAudio() {
+      if (spatialCtx) return;
+      spatialCtx = new (window.AudioContext || window.webkitAudioContext)();
+
+      ['video-player', 'video-branch', 'beat'].forEach(id => {
+        const el = document.getElementById(id);
+        el.crossOrigin = 'anonymous';
+
+        const srcNode    = spatialCtx.createMediaElementSource(el);
+        const gainNode   = spatialCtx.createGain();
+        const hpfNode    = spatialCtx.createBiquadFilter();
+        hpfNode.type     = 'highpass';
+        hpfNode.frequency.value = 20000; // bypass par défaut
+        hpfNode.Q.value  = 0.707;
+        const pannerNode = new PannerNode(spatialCtx, {
+          panningModel:  'HRTF',
+          distanceModel: 'inverse',
+          refDistance:   1,
+          maxDistance:   10000,
+          rolloffFactor: 1,
+          coneInnerAngle: 360,
+          coneOuterAngle: 0,
+          coneOuterGain:  0,
+          positionX: 0,
+          positionY: 0,
+          positionZ: -3, // profil wide par défaut
+        });
+
+        srcNode.connect(gainNode);
+        gainNode.connect(hpfNode);
+        hpfNode.connect(pannerNode);
+        pannerNode.connect(spatialCtx.destination);
+
+        spatialNodes.set(id, { srcNode, gainNode, pannerNode, hpfNode });
+      });
+
+      console.info('[v4] spatialCtx initialized,', spatialNodes.size, 'nodes wired');
+    }
+
+    function applyAudioProfile(profileName, overrides = {}) {
+      if (!spatialCtx) return;
+      const base = scenario?.audio?.profiles?.[profileName] ?? {};
+      const prof = { ...base, ...overrides };
+      const now       = spatialCtx.currentTime;
+      const durationS = (prof.transition_ms ?? 0) / 1000;
+      const endTime   = now + Math.max(durationS, 0.001);
+      const ramp      = durationS > 0 ? 'linearRampToValueAtTime' : 'setValueAtTime';
+
+      spatialNodes.forEach(({ gainNode, pannerNode, hpfNode }) => {
+        pannerNode.positionX[ramp](prof.pan_x ?? 0,  endTime);
+        pannerNode.positionY[ramp](prof.pan_y ?? 0,  endTime);
+        pannerNode.positionZ[ramp](prof.pan_z ?? -3, endTime);
+        if (typeof prof.gain_fade_to === 'number')
+          gainNode.gain.linearRampToValueAtTime(prof.gain_fade_to, endTime);
+        if (typeof prof.hpf_freq_hz === 'number')
+          hpfNode.frequency.linearRampToValueAtTime(prof.hpf_freq_hz, endTime);
       });
     }
 
@@ -356,8 +421,8 @@
       }
 
       audioChunks    = [];
-      audioCtx       = null;
-      analyser       = null;
+      vadCtx         = null;
+      vadAnalyser    = null;
       vadFrameId     = null;
       silenceTimer   = null;
       vadSafetyTimer = null;
@@ -428,6 +493,11 @@
       hidePoolOverlay();
       stopGlitch();
       stopWeatherParticles(true);
+      if (spatialCtx) {
+        spatialCtx.close().catch(() => {});
+        spatialCtx = null;
+        spatialNodes.clear();
+      }
     }
 
     function fallbackDoute(reason) {
@@ -694,6 +764,8 @@
       if (dbg.force_gender        && !session.gender)      session.gender       = dbg.force_gender;
 
       await initSession();
+      initSpatialAudio();
+      applyAudioProfile('wide');
       initPoolOverlays();
       preloadBranches();
       v4Advance();
@@ -788,6 +860,20 @@
           ? step.overlay.pool_yes
           : step.overlay.pool_no;
         showPoolOverlay(pName);
+      }
+
+      // Bascule audio transition : déclenche le changement de profil au timecode exact
+      if (step.bascule_audio_timecode_s != null) {
+        const tc     = step.bascule_audio_timecode_s;
+        const target = scenario?.audio?.transition_target_profile ?? 'intimate';
+        function onBasculeTimeUpdate() {
+          if (el.currentTime >= tc) {
+            el.removeEventListener('timeupdate', onBasculeTimeUpdate);
+            applyAudioProfile(target);
+          }
+        }
+        el.addEventListener('timeupdate', onBasculeTimeUpdate);
+        el.addEventListener('ended', () => el.removeEventListener('timeupdate', onBasculeTimeUpdate), { once: true });
       }
 
       el.play().catch(() => { hidePoolOverlay(); v4Advance(); });
@@ -969,6 +1055,16 @@
 
       showVideo('branch');
       videos.branch.play().catch(() => endExperience());
+
+      // Audio outro (ex: branche doute → re-wide + gain fade + HPF)
+      if (branchDef.audio_outro) {
+        const outro = branchDef.audio_outro;
+        applyAudioProfile(outro.spatial_profile ?? 'wide', {
+          transition_ms: outro.fade_duration_ms ?? 3000,
+          gain_fade_to:  outro.gain_fade ? 0 : undefined,
+          hpf_freq_hz:   outro.hpf_freq_hz,
+        });
+      }
 
       if (step.glitch_overlay_enabled_for?.includes(branchKey) && branchDef.glitch) {
         startGlitch(branchDef.glitch, videos.branch);
