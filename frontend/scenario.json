@@ -1,5 +1,5 @@
 {
-  "scenario_version": "v4",
+  "scenario_version": "5.0",
 
   "sequence": [
     {
@@ -58,29 +58,22 @@
       "loop": false,
       "css_filter": null,
       "pool_overlay": "pool_b",
-      "preload_next": ["int_2"]
+      "preload_next": ["apercu"]
     },
     {
-      "id": "int_2",
-      "type": "binary_interaction",
-      "src": "assets/placeholder/intro.mp4",
-      "r2_key": "int2.mp4",
+      "id": "apercu",
+      "type": "video_auto",
+      "pool": "pool_a",
+      "src": "assets/placeholder/loop.mp4",
+      "r2_key": "apercu.mp4",
       "loop": false,
-      "session_flag": "int2_answer",
-      "vad": {
-        "silence_threshold": 0.015,
-        "silence_duration_ms": 700,
-        "max_duration_ms": 8000
-      },
-      "llm_fallback": {
-        "enabled": true,
-        "model": "claude-haiku-4-5-20251001",
-        "max_tokens": 5,
-        "prompt": "L'utilisateur a dit : \"{transcript}\". Réponds uniquement par 'oui' ou 'non'."
-      },
-      "on_error_default": "no",
-      "on_yes_pool_overlay": "pool_a",
-      "preload_next": ["bascule"]
+      "preload_next": ["fomo"]
+    },
+    {
+      "id": "fomo",
+      "type": "audio_auto",
+      "src": "assets/placeholder/beat_f.mp3",
+      "r2_key": "fomo_voiceover.mp3"
     },
     {
       "id": "bascule",
@@ -91,6 +84,11 @@
       "css_filter": null,
       "bascule_audio_timecode_s": 10.0,
       "stop_weather_particles": true,
+      "vignette": {
+        "duration_ms": 800,
+        "easing": "ease-out",
+        "intensity": 0.4
+      },
       "preload_next": ["question"]
     },
     {
@@ -100,11 +98,7 @@
       "r2_key": "loop.mp4",
       "loop": true,
       "css_filter": null,
-      "overlay": {
-        "pool_source": "session.int2_answer",
-        "pool_yes": "pool_a",
-        "pool_no": "pool_b"
-      }
+      "pool_overlay": "pool_b"
     },
     {
       "id": "listening",
@@ -369,7 +363,7 @@
 
   "preload_strategy": {
     "eager_on_consent": ["intro", "int_1"],
-    "lazy_on_sequence_entry": ["offer", "int_2", "bascule", "question", "int_4"],
+    "lazy_on_sequence_entry": ["offer", "apercu", "fomo", "bascule", "question", "int_4"],
     "branch_preload_trigger": "listening"
   },
 
@@ -382,12 +376,11 @@
   },
 
   "debug": {
-    "force_branch":       null,
-    "force_gender":       null,
+    "force_branch":        null,
+    "force_gender":        null,
     "force_weather_state": null,
-    "force_int1_answer":  null,
-    "force_int2_answer":  null,
-    "force_int4_answer":  null,
-    "log_level":          "warn"
+    "force_int1_answer":   null,
+    "force_int4_answer":   null,
+    "log_level":           "warn"
   }
 }
