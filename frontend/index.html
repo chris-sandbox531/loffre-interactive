@@ -272,6 +272,7 @@
     function initSpatialAudio() {
       if (spatialCtx) return;
       spatialCtx = new (window.AudioContext || window.webkitAudioContext)();
+      spatialCtx.resume();
 
       ['video-player', 'video-branch', 'beat'].forEach(id => {
         const el = document.getElementById(id);
@@ -288,7 +289,7 @@
           distanceModel: 'inverse',
           refDistance:   1,
           maxDistance:   10000,
-          rolloffFactor: 1,
+          rolloffFactor: 0,
           coneInnerAngle: 360,
           coneOuterAngle: 0,
           coneOuterGain:  0,
