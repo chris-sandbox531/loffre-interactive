@@ -67,6 +67,25 @@
     }
     #start-btn:hover { opacity: 0.85; }
 
+    #geoloc-label {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      color: #aaa;
+      font-size: 0.85rem;
+      cursor: pointer;
+      margin-bottom: 0.75rem;
+    }
+    #geoloc-label input { accent-color: #fff; cursor: pointer; }
+    #geoloc-legal {
+      font-size: 0.7rem;
+      color: #555;
+      max-width: 400px;
+      margin: 0 auto 1.5rem;
+      line-height: 1.5;
+    }
+    #geoloc-legal a { color: #666; }
+
     /* Spinner affiché pendant CLASSIFYING */
     #spinner {
       display: none;
@@ -102,6 +121,15 @@
         Votre réponse vocale sera transcrite à la volée par OpenAI Whisper.<br>
         Aucun enregistrement n'est conservé côté serveur.<br><br>
         Assurez-vous d'être dans un endroit calme, avec un micro disponible.
+      </p>
+      <label id="geoloc-label">
+        <input type="checkbox" id="geoloc-consent" />
+        Autoriser la géolocalisation pour adapter l'atmosphère visuelle
+      </label>
+      <p id="geoloc-legal">
+        Si activée, vos coordonnées GPS (arrondies, non stockées) sont transmises à
+        <a href="https://open-meteo.com" target="_blank" rel="noopener noreferrer">Open-Meteo</a>
+        pour connaître la météo locale. Aucune donnée personnelle n'est conservée.
       </p>
       <button id="start-btn">Commencer</button>
       <a href="https://2z1t.fr/legal?lang=fr" target="_blank" rel="noopener noreferrer" style="display:block;margin-top:2rem;font-size:0.7rem;color:#444;letter-spacing:0.05em;text-decoration:none;">Mentions légales</a>
@@ -185,6 +213,7 @@
     const spinnerEl = document.getElementById("spinner");
     const statusEl  = document.getElementById("status");
     const consentEl = document.getElementById("consent");
+    let geolocConsented = false;
 
     // Preloaded branch video elements, keyed by branch name
     const preloaded = new Map();
@@ -346,6 +375,7 @@
     // ── Entry point ───────────────────────────────────────────────────────────
 
     document.getElementById("start-btn").addEventListener("click", async () => {
+      geolocConsented = document.getElementById("geoloc-consent").checked;
       consentEl.style.display = "none";
       await loadScenario();
       await requestMicPermission();
@@ -808,7 +838,7 @@
       let lon = wCfg?.geoloc?.fallback_coords?.lon ?? 2.3522;
 
       try {
-        if (wCfg?.geoloc?.enabled) {
+        if (wCfg?.geoloc?.enabled && geolocConsented) {
           const pos = await new Promise((res, rej) => {
             const t = setTimeout(() => rej(new Error('geoloc timeout')),
                                  wCfg.geoloc.timeout_ms ?? 5000);
