@@ -1,4 +1,4 @@
 #!/bin/sh
 # Executed by the official nginx Docker entrypoint (/docker-entrypoint.d/).
-# Injects R2_BASE into the frontend so the JS knows where to fetch media.
-printf 'window.R2_BASE = "%s";\n' "${R2_BASE:-}" > /app/frontend/config.js
+# Injects runtime config into the frontend (R2_BASE, SCENARIO_VERSION).
+printf 'window.R2_BASE = "%s";\nwindow.SCENARIO_VERSION = "%s";\n' "${R2_BASE:-}" "${SCENARIO_VERSION:-v1}" > /app/frontend/config.js
