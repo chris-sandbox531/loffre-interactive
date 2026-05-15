@@ -90,6 +90,7 @@
       "loop": false,
       "css_filter": null,
       "bascule_audio_timecode_s": 10.0,
+      "stop_weather_particles": true,
       "preload_next": ["question"]
     },
     {
