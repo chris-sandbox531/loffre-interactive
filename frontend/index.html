@@ -106,9 +106,18 @@
       bottom: 1rem;
       left: 50%;
       transform: translateX(-50%);
-      font-size: 0.75rem;
-      color: #444;
-      letter-spacing: 0.05em;
+      font-size: 0.85rem;
+      color: #999;
+      letter-spacing: 0.08em;
+    }
+
+    #vignette {
+      position: absolute;
+      inset: 0;
+      background: radial-gradient(ellipse at center, transparent 50%, rgba(0,0,0,0.6) 100%);
+      opacity: 0;
+      pointer-events: none;
+      z-index: 1;
     }
   </style>
 </head>
@@ -117,10 +126,10 @@
     <div id="consent">
       <h1>L'OFFRE</h1>
       <p>
-        Cette expérience vous posera une question.<br>
+        Cette expérience vous demandera de répondre à voix haute.<br>
+        Assurez-vous d'avoir un micro et d'être dans un endroit calme.<br><br>
         Votre réponse vocale sera transcrite à la volée par OpenAI Whisper.<br>
-        Aucun enregistrement n'est conservé côté serveur.<br><br>
-        Assurez-vous d'être dans un endroit calme, avec un micro disponible.
+        Aucun enregistrement n'est conservé côté serveur.
       </p>
       <label id="geoloc-label">
         <input type="checkbox" id="geoloc-consent" />
@@ -144,6 +153,7 @@
       <video id="pool-overlay" playsinline muted></video>
       <canvas id="glitch-canvas"></canvas>
       <canvas id="weather-canvas"></canvas>
+      <div id="vignette"></div>
     </div>
   </div>
 
@@ -152,25 +162,25 @@
 
   <script>
     // State machine v1: IDLE → INTRO → QUESTION → LISTENING → CLASSIFYING → BRANCH → END
-    // State machine v4: WEATHER_INIT → INTRO → INT_1 → OFFER → INT_2 → BASCULE → QUESTION → LISTENING → CLASSIFYING → BEAT → INT_4 → BRANCH → END
+    // State machine v5: WEATHER_INIT → INTRO → INT_1 → OFFER → APERCU → FOMO → BASCULE → QUESTION → LISTENING → CLASSIFYING → BEAT → INT_4 → BRANCH → END
     const R2_BASE  = window.R2_BASE || "";
     const API_BASE = "";
 
-    // Feature flag v4 — activable via config.js : window.SCENARIO_VERSION = 'v4'
+    // Feature flag — activable via config.js : window.SCENARIO_VERSION = 'v5' (ou 'v4' pour compat)
     const SCENARIO_VERSION = window.SCENARIO_VERSION || 'v1';
     let scenario = null;
 
     async function loadScenario() {
-      if (SCENARIO_VERSION !== 'v4') return;
+      if (SCENARIO_VERSION !== 'v4' && SCENARIO_VERSION !== 'v5') return;
       try {
         const res = await fetch('/scenario.json', { cache: 'no-store' });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
-        if (data.scenario_version !== 'v4') throw new Error('version mismatch');
+        if (data.scenario_version !== '5.0') throw new Error('version mismatch');
         scenario = data;
-        console.info('[v4] scenario.json chargé', scenario.scenario_version);
+        console.info('[v5] scenario.json chargé', scenario.scenario_version);
       } catch (e) {
-        console.warn('[v4] scenario.json non disponible, mode v1 actif', e.message);
+        console.warn('[v5] scenario.json non disponible, mode v1 actif', e.message);
         scenario = null;
       }
     }
@@ -178,8 +188,8 @@
     const STATE = { IDLE:"IDLE", INTRO:"INTRO", QUESTION:"QUESTION",
                     LISTENING:"LISTENING", CLASSIFYING:"CLASSIFYING",
                     BRANCH:"BRANCH", END:"END",
-                    // v4
-                    INT_1:"INT_1", OFFER:"OFFER", INT_2:"INT_2",
+                    // v4/v5
+                    INT_1:"INT_1", OFFER:"OFFER",
                     BASCULE:"BASCULE", INT_4:"INT_4" };
 
     const VAD_SILENCE_THRESHOLD = 0.015; // RMS normalisé 0–1 ; augmenter si bruit de fond
@@ -251,7 +261,7 @@
       if (mediaRecorder && mediaRecorder.state === "recording") mediaRecorder.stop();
     }
 
-    function startVAD(stream) {
+    function startVAD(stream, onSpeechStart) {
       try {
         vadCtx = new (window.AudioContext || window.webkitAudioContext)();
         vadCtx.resume();
@@ -270,6 +280,7 @@
           const rms = Math.sqrt(sum / buf.length);
 
           if (rms > VAD_SILENCE_THRESHOLD) {
+            if (!speechDetected && onSpeechStart) onSpeechStart();
             speechDetected = true;
             if (silenceTimer) { clearTimeout(silenceTimer); silenceTimer = null; }
           } else if (speechDetected && !silenceTimer) {
@@ -524,6 +535,9 @@
       hidePoolOverlay();
       stopGlitch();
       stopWeatherParticles(true);
+      const vEl = document.getElementById('vignette');
+      vEl.style.transition = 'none';
+      vEl.style.opacity    = '0';
       if (spatialCtx) {
         spatialCtx.close().catch(() => {});
         spatialCtx = null;
@@ -779,8 +793,8 @@
 
       // URL params (dev/QA) — priorité sur scenario.debug
       const p = new URLSearchParams(window.location.search);
-      const keyMap = { int1: 'int1_answer', int2: 'int2_answer', int4: 'int4_answer' };
-      ['weather','branch','gender','int1','int2','int4'].forEach(k => {
+      const keyMap = { int1: 'int1_answer', int4: 'int4_answer' };
+      ['weather','branch','gender','int1','int4'].forEach(k => {
         const v = p.get(k);
         if (v) session[keyMap[k] || k] = v;
       });
@@ -789,7 +803,6 @@
       const dbg = scenario.debug || {};
       if (dbg.force_weather_state && !session.weather)     session.weather      = dbg.force_weather_state;
       if (dbg.force_int1_answer   && !session.int1_answer) session.int1_answer  = dbg.force_int1_answer;
-      if (dbg.force_int2_answer   && !session.int2_answer) session.int2_answer  = dbg.force_int2_answer;
       if (dbg.force_int4_answer   && !session.int4_answer) session.int4_answer  = dbg.force_int4_answer;
       if (dbg.force_branch        && !session.branch)      session.branch       = dbg.force_branch;
       if (dbg.force_gender        && !session.gender)      session.gender       = dbg.force_gender;
@@ -813,6 +826,8 @@
         case 'weather_check':      v4DoWeatherCheck(step);      break;
         case 'consent_screen':     v4Advance();                  break;
         case 'video':              v4DoVideo(step);              break;
+        case 'video_auto':         v4DoVideoAuto(step);          break;
+        case 'audio_auto':         v4DoAudioAuto(step);          break;
         case 'binary_interaction': v4DoBinaryInteraction(step);  break;
         case 'recording':          v4DoRecording(step);          break;
         case 'conditional_audio':  v4DoConditionalAudio(step);   break;
@@ -883,14 +898,17 @@
       el.onerror = () => { hidePoolOverlay(); v4Advance(); };
       showVideo(step.loop ? 'loop' : 'player');
 
-      // Pool overlay fixe (ex: offer → pool_b)
+      // Pool overlay fixe
       if (step.pool_overlay) showPoolOverlay(step.pool_overlay);
-      // Pool overlay dynamique (ex: question → pool_a si int2=yes, pool_b sinon)
-      if (step.overlay?.pool_source === 'session.int2_answer') {
-        const pName = session.int2_answer === 'yes'
-          ? step.overlay.pool_yes
-          : step.overlay.pool_no;
-        showPoolOverlay(pName);
+
+      // Vignettage progressif (déclenché à l'entrée dans bascule)
+      if (step.vignette) {
+        const vEl = document.getElementById('vignette');
+        const cfg = step.vignette;
+        vEl.style.transition = `opacity ${cfg.duration_ms ?? 800}ms ${cfg.easing ?? 'ease-out'}`;
+        requestAnimationFrame(() => requestAnimationFrame(() => {
+          vEl.style.opacity = String(cfg.intensity ?? 0.4);
+        }));
       }
 
       // Bascule audio transition : déclenche le changement de profil au timecode exact
@@ -913,6 +931,36 @@
       } else {
         el.addEventListener('ended', () => { hidePoolOverlay(); v4Advance(); }, { once: true });
       }
+    }
+
+    async function v4DoVideoAuto(step) {
+      let src;
+      if (step.pool) {
+        const clips = poolOverlayClips[step.pool];
+        if (clips?.length) src = clips[0]; // premier clip après shuffle par seed
+      }
+      src = src || v4Url(step);
+
+      await new Promise(resolve => {
+        videos.player.src  = src;
+        videos.player.loop = false;
+        videos.player.onerror = resolve;
+        videos.player.addEventListener('ended', resolve, { once: true });
+        showVideo('player');
+        videos.player.play().catch(resolve);
+      });
+
+      v4Advance();
+    }
+
+    async function v4DoAudioAuto(step) {
+      const audio = new Audio(v4Url(step));
+      await new Promise(resolve => {
+        audio.onended = resolve;
+        audio.onerror = resolve;
+        audio.play().catch(resolve);
+      });
+      v4Advance();
     }
 
     async function v4DoBinaryInteraction(step) {
@@ -991,7 +1039,14 @@
       if (session[step.session_branch_flag]) { v4Advance(); return; }
 
       state = STATE.LISTENING;
-      setStatus("écoute...");
+
+      // "prends ton temps" — fade-in 0.5s, fade-out instantané à la 1ère parole détectée
+      statusEl.textContent      = 'prends ton temps';
+      statusEl.style.transition = 'none';
+      statusEl.style.opacity    = '0';
+      void statusEl.offsetHeight; // reflow synchrone : force le commit de opacity:0
+      statusEl.style.transition = 'opacity 0.5s';
+      statusEl.style.opacity    = '1';
 
       let stream;
       try {
@@ -999,6 +1054,8 @@
       } catch {
         session[step.session_branch_flag] = step.on_error_defaults.branch;
         session[step.session_gender_flag] = step.on_error_defaults.gender;
+        statusEl.style.transition = 'none';
+        statusEl.style.opacity    = '1';
         v4Advance();
         return;
       }
@@ -1015,10 +1072,15 @@
       await new Promise(resolve => {
         mediaRecorder.onstop = resolve;
         mediaRecorder.start();
-        startVAD(stream);
+        startVAD(stream, () => {
+          statusEl.style.transition = 'none';
+          statusEl.style.opacity    = '0';
+        });
       });
 
       state = STATE.CLASSIFYING;
+      statusEl.style.transition = 'none';
+      statusEl.style.opacity    = '1';
       setStatus("");
       showSpinner(true);
       stream.getTracks().forEach(t => t.stop());

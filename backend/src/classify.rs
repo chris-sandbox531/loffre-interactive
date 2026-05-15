@@ -106,6 +106,8 @@ pub async fn classify_handler(
     Ok(Json(ClassifyResponse { branch, gender }))
 }
 
+// INT_2 (interaction binaire avant bascule) a été supprimé en scénario v5.
+// Cet endpoint reste actif pour INT_1 et INT_4.
 pub async fn classify_binary_handler(
     State(mode): State<AppMode>,
     multipart: Multipart,
@@ -262,6 +264,9 @@ async fn claude_classify(transcript: &str) -> anyhow::Result<Branch> {
 
     let prompt = format!(
         "Classifie ce texte en UN SEUL registre parmi : orgueil, amour, doute, peur, mefiance.\n\
+        Distingue bien : mefiance = refus suspicieux ou conditionnel (\"je ne le voudrais pas\", \
+        \"qu'est-ce que tu veux en échange\", \"pas comme ça\") ; \
+        doute = incertitude ouverte (\"je sais pas\", \"peut-être\", \"je ne sais pas si je le voudrais\").\n\
         Réponds uniquement avec le mot en minuscules, rien d'autre.\n\nTexte : {transcript}"
     );
 
@@ -349,7 +354,24 @@ fn classify_keywords(transcript: &str) -> Branch {
         ),
         (
             Branch::Mefiance,
-            ["ment", "manipule", "méfie", "cache", "trahis", "suspect"].as_slice(),
+            [
+                "ment",
+                "manipule",
+                "méfie",
+                "cache",
+                "trahis",
+                "suspect",
+                // refus conditionnel (scénario v5)
+                "ne le voudrais pas",
+                "pas à ce prix",
+                "pas comme ça",
+                "qu'est-ce que tu veux",
+                "en échange",
+                "à quel prix",
+                "pourquoi tu le voudrais",
+                "je me méfie",
+            ]
+            .as_slice(),
         ),
     ];
 
@@ -629,5 +651,23 @@ mod tests {
             classify_binary_keywords("je suis là maintenant"),
             BinaryAnswer::Ambiguous
         ));
+    }
+
+    #[test]
+    fn test_classify_keywords_mefiance_refus_conditionnel() {
+        let branch = classify_keywords("je ne le voudrais pas comme ça");
+        assert!(matches!(branch, Branch::Mefiance));
+    }
+
+    #[test]
+    fn test_classify_keywords_mefiance_echange() {
+        let branch = classify_keywords("qu'est-ce que tu veux en échange");
+        assert!(matches!(branch, Branch::Mefiance));
+    }
+
+    #[test]
+    fn test_classify_keywords_doute_conditionnel() {
+        let branch = classify_keywords("je ne sais pas si c'est ce que je veux");
+        assert!(matches!(branch, Branch::Doute));
     }
 }
