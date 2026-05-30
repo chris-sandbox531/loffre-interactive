@@ -1,5 +1,5 @@
 {
-  "scenario_version": "5.0",
+  "scenario_version": "6.0",
 
   "sequence": [
     {
@@ -27,53 +27,37 @@
         "neutral": "assets/placeholder/intro.mp4"
       },
       "pool_overlay": null,
-      "preload_next": ["int_1", "offer"]
+      "preload_next": ["acte1"]
     },
     {
-      "id": "int_1",
-      "type": "binary_interaction",
-      "src": "assets/placeholder/intro.mp4",
-      "r2_key": "int1.mp4",
-      "loop": false,
-      "session_flag": "int1_answer",
-      "vad": {
-        "silence_threshold": 0.015,
-        "silence_duration_ms": 700,
-        "max_duration_ms": 8000
-      },
-      "llm_fallback": {
-        "enabled": true,
-        "model": "claude-haiku-4-5-20251001",
-        "max_tokens": 5,
-        "prompt": "L'utilisateur a dit : \"{transcript}\". Réponds uniquement par 'oui' ou 'non'."
-      },
-      "on_error_default": "yes",
-      "preload_next": ["offer"]
-    },
-    {
-      "id": "offer",
+      "id": "acte1",
       "type": "video",
-      "src": "assets/placeholder/loop.mp4",
-      "r2_key": "offer.mp4",
+      "src": "assets/placeholder/intro.mp4",
+      "r2_key": "acte1.mp4",
       "loop": false,
       "css_filter": null,
-      "pool_overlay": "pool_b",
-      "preload_next": ["apercu"]
+      "drone": { "gain_db": -48 },
+      "preload_next": ["transition_inter"]
     },
     {
-      "id": "apercu",
-      "type": "video_auto",
-      "pool": "pool_a",
-      "src": "assets/placeholder/loop.mp4",
-      "r2_key": "apercu.mp4",
+      "id": "transition_inter",
+      "type": "video",
+      "src": "assets/placeholder/intro.mp4",
+      "r2_key": "transition.mp4",
       "loop": false,
-      "preload_next": ["fomo"]
+      "css_filter": null,
+      "drone": { "gain_db": -42 },
+      "preload_next": ["acte2"]
     },
     {
-      "id": "fomo",
-      "type": "audio_auto",
-      "src": "assets/placeholder/beat_f.mp3",
-      "r2_key": "fomo_voiceover.mp3"
+      "id": "acte2",
+      "type": "video",
+      "src": "assets/placeholder/intro.mp4",
+      "r2_key": "acte2.mp4",
+      "loop": false,
+      "css_filter": null,
+      "drone": { "gain_db": -48 },
+      "preload_next": ["bascule"]
     },
     {
       "id": "bascule",
@@ -83,6 +67,7 @@
       "loop": false,
       "css_filter": null,
       "bascule_audio_timecode_s": 10.0,
+      "drone": { "cut": true },
       "stop_weather_particles": true,
       "vignette": {
         "duration_ms": 800,
@@ -98,7 +83,8 @@
       "r2_key": "loop.mp4",
       "loop": true,
       "css_filter": null,
-      "pool_overlay": "pool_b"
+      "pool_overlay": "pool_b",
+      "question_text": "Et toi, qu'est-ce que tu en attends ?"
     },
     {
       "id": "listening",
@@ -212,22 +198,6 @@
   },
 
   "clip_pools": {
-    "pool_a": {
-      "label": "visions futures",
-      "blend_mode": "screen",
-      "opacity": 0.35,
-      "fade_ms": 200,
-      "loop": true,
-      "shuffle": true,
-      "clips": [
-        { "src": "assets/placeholder/intro.mp4", "r2_key": "pool_a_01.mp4" },
-        { "src": "assets/placeholder/intro.mp4", "r2_key": "pool_a_02.mp4" },
-        { "src": "assets/placeholder/intro.mp4", "r2_key": "pool_a_03.mp4" },
-        { "src": "assets/placeholder/intro.mp4", "r2_key": "pool_a_04.mp4" },
-        { "src": "assets/placeholder/intro.mp4", "r2_key": "pool_a_05.mp4" },
-        { "src": "assets/placeholder/intro.mp4", "r2_key": "pool_a_06.mp4" }
-      ]
-    },
     "pool_b": {
       "label": "fragments mémoire",
       "blend_mode": "screen",
@@ -362,8 +332,9 @@
   },
 
   "preload_strategy": {
-    "eager_on_consent": ["intro", "int_1"],
-    "lazy_on_sequence_entry": ["offer", "apercu", "fomo", "bascule", "question", "int_4"],
+    "eager_on_consent": ["intro"],
+    "critical_on_intro_start": ["acte1", "transition_inter", "acte2", "bascule"],
+    "lazy_on_sequence_entry": ["question", "int_4"],
     "branch_preload_trigger": "listening"
   },
 
@@ -379,7 +350,6 @@
     "force_branch":        null,
     "force_gender":        null,
     "force_weather_state": null,
-    "force_int1_answer":   null,
     "force_int4_answer":   null,
     "log_level":           "warn"
   }
