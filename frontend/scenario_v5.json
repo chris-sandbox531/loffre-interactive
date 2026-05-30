@@ -1,0 +1,386 @@
+{
+  "scenario_version": "5.0",
+
+  "sequence": [
+    {
+      "id": "weather_check",
+      "type": "weather_check",
+      "timeout_ms": 3000,
+      "fallback_state": "neutral"
+    },
+    {
+      "id": "consent",
+      "type": "consent_screen"
+    },
+    {
+      "id": "intro",
+      "type": "video",
+      "src": "assets/placeholder/intro.mp4",
+      "r2_key": "intro.mp4",
+      "loop": false,
+      "css_filter": null,
+      "weather_variants": {
+        "rain":    "assets/placeholder/intro.mp4",
+        "snow":    "assets/placeholder/intro.mp4",
+        "sun":     "assets/placeholder/intro.mp4",
+        "fog":     "assets/placeholder/intro.mp4",
+        "neutral": "assets/placeholder/intro.mp4"
+      },
+      "pool_overlay": null,
+      "preload_next": ["int_1", "offer"]
+    },
+    {
+      "id": "int_1",
+      "type": "binary_interaction",
+      "src": "assets/placeholder/intro.mp4",
+      "r2_key": "int1.mp4",
+      "loop": false,
+      "session_flag": "int1_answer",
+      "vad": {
+        "silence_threshold": 0.015,
+        "silence_duration_ms": 700,
+        "max_duration_ms": 8000
+      },
+      "llm_fallback": {
+        "enabled": true,
+        "model": "claude-haiku-4-5-20251001",
+        "max_tokens": 5,
+        "prompt": "L'utilisateur a dit : \"{transcript}\". Réponds uniquement par 'oui' ou 'non'."
+      },
+      "on_error_default": "yes",
+      "preload_next": ["offer"]
+    },
+    {
+      "id": "offer",
+      "type": "video",
+      "src": "assets/placeholder/loop.mp4",
+      "r2_key": "offer.mp4",
+      "loop": false,
+      "css_filter": null,
+      "pool_overlay": "pool_b",
+      "preload_next": ["apercu"]
+    },
+    {
+      "id": "apercu",
+      "type": "video_auto",
+      "pool": "pool_a",
+      "src": "assets/placeholder/loop.mp4",
+      "r2_key": "apercu.mp4",
+      "loop": false,
+      "preload_next": ["fomo"]
+    },
+    {
+      "id": "fomo",
+      "type": "audio_auto",
+      "src": "assets/placeholder/beat_f.mp3",
+      "r2_key": "fomo_voiceover.mp3"
+    },
+    {
+      "id": "bascule",
+      "type": "video",
+      "src": "assets/placeholder/loop.mp4",
+      "r2_key": "bascule.mp4",
+      "loop": false,
+      "css_filter": null,
+      "bascule_audio_timecode_s": 10.0,
+      "stop_weather_particles": true,
+      "vignette": {
+        "duration_ms": 800,
+        "easing": "ease-out",
+        "intensity": 0.4
+      },
+      "preload_next": ["question"]
+    },
+    {
+      "id": "question",
+      "type": "video",
+      "src": "assets/placeholder/loop.mp4",
+      "r2_key": "loop.mp4",
+      "loop": true,
+      "css_filter": null,
+      "pool_overlay": "pool_b"
+    },
+    {
+      "id": "listening",
+      "type": "recording",
+      "api_endpoint": "/api/classify",
+      "timeout_ms": 8000,
+      "session_branch_flag": "branch",
+      "session_gender_flag": "gender",
+      "on_error_defaults": {
+        "branch": "doute",
+        "gender": "unknown"
+      }
+    },
+    {
+      "id": "beat",
+      "type": "conditional_audio",
+      "src": "assets/placeholder/beat_f.mp3",
+      "r2_key": "beat_f.mp3",
+      "condition": {
+        "flag": "session.gender",
+        "operator": "equals",
+        "value": "female"
+      }
+    },
+    {
+      "id": "int_4",
+      "type": "binary_interaction",
+      "src": "assets/placeholder/intro.mp4",
+      "r2_key": "int4.mp4",
+      "loop": false,
+      "session_flag": "int4_answer",
+      "vad": {
+        "silence_threshold": 0.015,
+        "silence_duration_ms": 700,
+        "max_duration_ms": 8000
+      },
+      "llm_fallback": {
+        "enabled": true,
+        "model": "claude-haiku-4-5-20251001",
+        "max_tokens": 5,
+        "prompt": "L'utilisateur a dit : \"{transcript}\". Réponds uniquement par 'oui' ou 'non'."
+      },
+      "on_error_default": "yes",
+      "preload_next": ["branch_video"]
+    },
+    {
+      "id": "branch_video",
+      "type": "branch_video",
+      "branches_ref": "branches",
+      "glitch_overlay_enabled_for": ["peur"]
+    },
+    {
+      "id": "end",
+      "type": "end"
+    }
+  ],
+
+  "branches": {
+    "orgueil": {
+      "src": "assets/placeholder/orgueil.mp4",
+      "r2_key": "orgueil.mp4",
+      "filter": "brightness(1.05) contrast(1.15) saturate(1.1) sepia(0.15)",
+      "filter_int4_no": "brightness(1.0) contrast(1.2) saturate(0.6) sepia(0.35) hue-rotate(200deg)",
+      "glitch": null,
+      "audio_outro": null
+    },
+    "amour": {
+      "src": "assets/placeholder/amour.mp4",
+      "r2_key": "amour.mp4",
+      "filter": "saturate(0.7) sepia(0.2) brightness(0.95)",
+      "filter_int4_no": "saturate(0.35) sepia(0.5) brightness(0.75) hue-rotate(200deg)",
+      "glitch": null,
+      "audio_outro": null
+    },
+    "doute": {
+      "src": "assets/placeholder/doute.mp4",
+      "r2_key": "doute.mp4",
+      "filter": "saturate(0.85)",
+      "filter_int4_no": "saturate(0.4) hue-rotate(200deg) brightness(0.75)",
+      "glitch": null,
+      "audio_outro": {
+        "spatial_profile": "wide",
+        "gain_fade": true,
+        "hpf_freq_hz": 800,
+        "fade_duration_ms": 3000
+      }
+    },
+    "peur": {
+      "src": "assets/placeholder/peur.mp4",
+      "r2_key": "peur.mp4",
+      "filter": "hue-rotate(190deg) saturate(0.6) brightness(0.9) contrast(1.2)",
+      "filter_int4_no": "hue-rotate(190deg) saturate(0.3) brightness(0.65) contrast(1.4)",
+      "glitch": {
+        "enabled": true,
+        "interval_s": 4.5,
+        "duration_frames": 2,
+        "intensity": 0.35,
+        "color_shift_px": 6,
+        "probability_per_frame": 0.12
+      },
+      "audio_outro": null
+    },
+    "mefiance": {
+      "src": "assets/placeholder/mefiance.mp4",
+      "r2_key": "mefiance.mp4",
+      "filter": "hue-rotate(340deg) saturate(0.5) brightness(0.85)",
+      "filter_int4_no": "hue-rotate(340deg) saturate(0.25) brightness(0.65) contrast(1.2)",
+      "glitch": null,
+      "audio_outro": null
+    }
+  },
+
+  "clip_pools": {
+    "pool_a": {
+      "label": "visions futures",
+      "blend_mode": "screen",
+      "opacity": 0.35,
+      "fade_ms": 200,
+      "loop": true,
+      "shuffle": true,
+      "clips": [
+        { "src": "assets/placeholder/intro.mp4", "r2_key": "pool_a_01.mp4" },
+        { "src": "assets/placeholder/intro.mp4", "r2_key": "pool_a_02.mp4" },
+        { "src": "assets/placeholder/intro.mp4", "r2_key": "pool_a_03.mp4" },
+        { "src": "assets/placeholder/intro.mp4", "r2_key": "pool_a_04.mp4" },
+        { "src": "assets/placeholder/intro.mp4", "r2_key": "pool_a_05.mp4" },
+        { "src": "assets/placeholder/intro.mp4", "r2_key": "pool_a_06.mp4" }
+      ]
+    },
+    "pool_b": {
+      "label": "fragments mémoire",
+      "blend_mode": "screen",
+      "opacity": 0.30,
+      "fade_ms": 200,
+      "loop": true,
+      "shuffle": false,
+      "clips": [
+        { "src": "assets/placeholder/intro.mp4", "r2_key": "pool_b_01.mp4" },
+        { "src": "assets/placeholder/intro.mp4", "r2_key": "pool_b_02.mp4" },
+        { "src": "assets/placeholder/intro.mp4", "r2_key": "pool_b_03.mp4" },
+        { "src": "assets/placeholder/intro.mp4", "r2_key": "pool_b_04.mp4" },
+        { "src": "assets/placeholder/intro.mp4", "r2_key": "pool_b_05.mp4" },
+        { "src": "assets/placeholder/intro.mp4", "r2_key": "pool_b_06.mp4" }
+      ]
+    }
+  },
+
+  "weather": {
+    "provider": {
+      "name": "open-meteo",
+      "url_template": "https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}&current_weather=true",
+      "timeout_ms": 3000
+    },
+    "geoloc": {
+      "enabled": true,
+      "timeout_ms": 5000,
+      "fallback_coords": { "lat": 48.8566, "lon": 2.3522, "label": "Paris" }
+    },
+    "wmo_mapping": {
+      "rules": [
+        { "codes": [71, 73, 75, 77, 85, 86],                         "state": "snow" },
+        { "codes": [45, 48],                                          "state": "fog"  },
+        { "codes": [51, 53, 55, 61, 63, 65, 80, 81, 82, 95, 96, 99], "state": "rain" },
+        { "codes": [0, 1, 2, 3],                                      "state": "sun"  }
+      ],
+      "default_state": "neutral"
+    },
+    "particle_configs": {
+      "rain": {
+        "count": 180,
+        "speed_y": 14,
+        "wind_x": 2.5,
+        "size_range": [0.8, 1.5],
+        "color": "#aad4f5",
+        "opacity": 0.55,
+        "fade_in_ms": 800,
+        "fade_out_ms": 1500
+      },
+      "snow": {
+        "count": 120,
+        "speed_y": 2.5,
+        "wind_x": 0.8,
+        "size_range": [2.0, 5.0],
+        "color": "#e8f0fe",
+        "opacity": 0.70,
+        "fade_in_ms": 1200,
+        "fade_out_ms": 2000
+      },
+      "fog": {
+        "count": 40,
+        "speed_y": 0.4,
+        "wind_x": 0.3,
+        "size_range": [30.0, 80.0],
+        "color": "#c0c8d8",
+        "opacity": 0.18,
+        "fade_in_ms": 2500,
+        "fade_out_ms": 3000
+      },
+      "sun": {
+        "count": 25,
+        "speed_y": -0.6,
+        "wind_x": 0.1,
+        "size_range": [1.0, 3.5],
+        "color": "#ffe082",
+        "opacity": 0.40,
+        "fade_in_ms": 1000,
+        "fade_out_ms": 1500
+      },
+      "neutral": {
+        "count": 0,
+        "speed_y": 0,
+        "wind_x": 0,
+        "size_range": [0, 0],
+        "color": "#000000",
+        "opacity": 0,
+        "fade_in_ms": 0,
+        "fade_out_ms": 0
+      }
+    }
+  },
+
+  "audio": {
+    "profiles": {
+      "wide": {
+        "pan_x": 0.0,
+        "pan_y": 0.0,
+        "pan_z": -3.0,
+        "reverb_ir_src": null,
+        "reverb_wet": 0.0,
+        "transition_ms": 0
+      },
+      "intimate": {
+        "pan_x": 0.0,
+        "pan_y": 0.0,
+        "pan_z": -0.4,
+        "reverb_ir_src": null,
+        "reverb_wet": 0.35,
+        "transition_ms": 2200
+      }
+    },
+    "transition_trigger": "bascule",
+    "transition_target_profile": "intimate"
+  },
+
+  "binary_keywords": {
+    "normalization": "nfd_strip_accents_lowercase",
+    "positive": [
+      "oui", "ouais", "yes", "yeah", "ok", "okay",
+      "d'accord", "daccord", "vas-y", "vasy", "allez",
+      "bien sur", "biensur", "evidemment", "absolument",
+      "carrement", "volontiers", "avec plaisir",
+      "pourquoi pas", "je veux bien", "allons-y"
+    ],
+    "negative": [
+      "non", "nope", "jamais", "pas question",
+      "surtout pas", "hors de question", "impossible",
+      "refus", "refuse", "je refuse", "certainement pas",
+      "absolument pas", "en aucun cas", "no"
+    ],
+    "ambiguity_threshold": 0
+  },
+
+  "preload_strategy": {
+    "eager_on_consent": ["intro", "int_1"],
+    "lazy_on_sequence_entry": ["offer", "apercu", "fomo", "bascule", "question", "int_4"],
+    "branch_preload_trigger": "listening"
+  },
+
+  "fallbacks": {
+    "mic_denied":               { "jump_to": "branch_video", "force_branch": "doute", "force_gender": "unknown" },
+    "classify_timeout":         { "jump_to": "branch_video", "force_branch": "doute", "force_gender": "unknown" },
+    "video_error":              { "retry_count": 1, "on_retry_fail": "skip_to_next" },
+    "binary_interaction_error": { "use_default": true },
+    "weather_error":            { "use_fallback_state": "neutral" }
+  },
+
+  "debug": {
+    "force_branch":        null,
+    "force_gender":        null,
+    "force_weather_state": null,
+    "force_int1_answer":   null,
+    "force_int4_answer":   null,
+    "log_level":           "warn"
+  }
+}
