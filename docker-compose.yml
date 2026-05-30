@@ -18,6 +18,7 @@ services:
       - ./assets:/app/assets:ro
     environment:
       - R2_BASE=${R2_BASE:-}
+      - SCENARIO_VERSION=${SCENARIO_VERSION:-v6}
     depends_on:
       - backend
     restart: unless-stopped
