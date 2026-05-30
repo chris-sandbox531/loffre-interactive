@@ -15,16 +15,16 @@
     {
       "id": "intro",
       "type": "video",
-      "src": "assets/placeholder/intro.mp4",
+      "src": "assets/videos/intro.mp4",
       "r2_key": "intro.mp4",
       "loop": false,
       "css_filter": null,
       "weather_variants": {
-        "rain":    "assets/placeholder/intro.mp4",
-        "snow":    "assets/placeholder/intro.mp4",
-        "sun":     "assets/placeholder/intro.mp4",
-        "fog":     "assets/placeholder/intro.mp4",
-        "neutral": "assets/placeholder/intro.mp4"
+        "rain":    "assets/videos/intro.mp4",
+        "snow":    "assets/videos/intro.mp4",
+        "sun":     "assets/videos/intro.mp4",
+        "fog":     "assets/videos/intro.mp4",
+        "neutral": "assets/videos/intro.mp4"
       },
       "pool_overlay": null,
       "preload_next": ["acte1"]
@@ -32,7 +32,7 @@
     {
       "id": "acte1",
       "type": "video",
-      "src": "assets/placeholder/intro.mp4",
+      "src": "assets/videos/acte1.mp4",
       "r2_key": "acte1.mp4",
       "loop": false,
       "css_filter": null,
@@ -42,7 +42,7 @@
     {
       "id": "transition_inter",
       "type": "video",
-      "src": "assets/placeholder/intro.mp4",
+      "src": "assets/videos/transition.mp4",
       "r2_key": "transition.mp4",
       "loop": false,
       "css_filter": null,
@@ -52,7 +52,7 @@
     {
       "id": "acte2",
       "type": "video",
-      "src": "assets/placeholder/intro.mp4",
+      "src": "assets/videos/acte2.mp4",
       "r2_key": "acte2.mp4",
       "loop": false,
       "css_filter": null,
@@ -62,7 +62,7 @@
     {
       "id": "bascule",
       "type": "video",
-      "src": "assets/placeholder/loop.mp4",
+      "src": "assets/videos/bascule.mp4",
       "r2_key": "bascule.mp4",
       "loop": false,
       "css_filter": null,
