@@ -149,7 +149,8 @@
       <video id="video-loop"   playsinline loop></video>
       <video id="video-player" playsinline></video>
       <video id="video-branch" playsinline></video>
-      <audio id="beat" preload="auto"></audio>
+      <audio id="beat"        preload="auto"></audio>
+      <audio id="audio-drone" preload="auto" loop></audio>
       <video id="pool-overlay" playsinline muted></video>
       <canvas id="glitch-canvas"></canvas>
       <canvas id="weather-canvas"></canvas>
@@ -161,8 +162,9 @@
   <div id="status"></div>
 
   <script>
-    // State machine v1: IDLE → INTRO → QUESTION → LISTENING → CLASSIFYING → BRANCH → END
-    // State machine v5: WEATHER_INIT → INTRO → INT_1 → OFFER → APERCU → FOMO → BASCULE → QUESTION → LISTENING → CLASSIFYING → BEAT → INT_4 → BRANCH → END
+    // State machine v6: WEATHER_INIT → CONSENT → INTRO
+    //   → ACTE1 → TRANSITION_INTER → ACTE2
+    //   → BASCULE → QUESTION → LISTENING → CLASSIFYING → BEAT → INT_4 → BRANCH → END
     const R2_BASE  = window.R2_BASE || "";
     const API_BASE = "";
 
@@ -171,16 +173,17 @@
     let scenario = null;
 
     async function loadScenario() {
-      if (SCENARIO_VERSION !== 'v4' && SCENARIO_VERSION !== 'v5') return;
+      if (SCENARIO_VERSION !== 'v4' && SCENARIO_VERSION !== 'v5' && SCENARIO_VERSION !== 'v6') return;
       try {
         const res = await fetch('/scenario.json', { cache: 'no-store' });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
-        if (data.scenario_version !== '5.0') throw new Error('version mismatch');
+        if (!['5.0', '6.0'].includes(data.scenario_version)) throw new Error('version mismatch');
+        if (data.scenario_version === '5.0') console.warn('[v6] scenario v5 chargé en compat — certains états ne sont pas supportés');
         scenario = data;
-        console.info('[v5] scenario.json chargé', scenario.scenario_version);
+        console.info('[v6] scenario.json chargé', scenario.scenario_version);
       } catch (e) {
-        console.warn('[v5] scenario.json non disponible, mode v1 actif', e.message);
+        console.warn('[v6] scenario.json non disponible, mode v1 actif', e.message);
         scenario = null;
       }
     }
@@ -188,8 +191,8 @@
     const STATE = { IDLE:"IDLE", INTRO:"INTRO", QUESTION:"QUESTION",
                     LISTENING:"LISTENING", CLASSIFYING:"CLASSIFYING",
                     BRANCH:"BRANCH", END:"END",
-                    // v4/v5
-                    INT_1:"INT_1", OFFER:"OFFER",
+                    // v6
+                    ACTE1:"ACTE1", TRANSITION_INTER:"TRANSITION_INTER", ACTE2:"ACTE2",
                     BASCULE:"BASCULE", INT_4:"INT_4" };
 
     const VAD_SILENCE_THRESHOLD = 0.015; // RMS normalisé 0–1 ; augmenter si bruit de fond
@@ -232,6 +235,10 @@
     let poolOverlayClips = {};
     const poolOverlayEl  = document.getElementById("pool-overlay");
     let   activePool     = null;
+
+    // v6 drone d'ambiance
+    let droneGainNode = null;
+    let droneEl       = null;
 
     // v4 glitch canvas
     let glitchTimerId = null;
@@ -346,7 +353,8 @@
         spatialNodes.set(id, { srcNode, gainNode, pannerNode, hpfNode });
       });
 
-      console.info('[v4] spatialCtx initialized,', spatialNodes.size, 'nodes wired');
+      console.info('[v6] spatialCtx initialized,', spatialNodes.size, 'nodes wired');
+      initDroneAudio();
     }
 
     function applyAudioProfile(profileName, overrides = {}) {
@@ -366,6 +374,53 @@
           gainNode.gain.linearRampToValueAtTime(prof.gain_fade_to, endTime);
         if (typeof prof.hpf_freq_hz === 'number')
           hpfNode.frequency.linearRampToValueAtTime(prof.hpf_freq_hz, endTime);
+      });
+    }
+
+    function initDroneAudio() {
+      if (!spatialCtx) return;
+      const el  = document.getElementById('audio-drone');
+      const aud = scenario?.audio ?? {};
+      const src = aud.drone_r2_key && R2_BASE
+        ? `${R2_BASE}/${aud.drone_r2_key}`
+        : aud.drone_src || null;
+      if (!src) return;
+      el.crossOrigin = 'anonymous';
+      el.src = src;
+      const srcNode  = spatialCtx.createMediaElementSource(el);
+      const gainNode = spatialCtx.createGain();
+      gainNode.gain.value = 1.0;
+      srcNode.connect(gainNode);
+      gainNode.connect(spatialCtx.destination);
+      droneGainNode = gainNode;
+      droneEl = el;
+      el.play().catch(() => {});
+    }
+
+    function applyDroneGain(spec) {
+      if (!droneGainNode || !spatialCtx) return;
+      const now = spatialCtx.currentTime;
+      if (spec.cut) {
+        droneGainNode.gain.linearRampToValueAtTime(0, now + 0.05);
+        setTimeout(() => droneEl?.pause(), 60);
+      } else if (typeof spec.gain_db === 'number') {
+        const linear = Math.pow(10, spec.gain_db / 20);
+        droneGainNode.gain.linearRampToValueAtTime(linear, now + 0.8);
+      }
+    }
+
+    function v4PreloadCriticalAssets() {
+      const ids = scenario?.preload_strategy?.critical_on_intro_start;
+      if (!Array.isArray(ids)) return;
+      ids.forEach(id => {
+        const step = scenario.sequence.find(s => s.id === id);
+        if (!step) return;
+        const url = v4Url(step);
+        const lnk = document.createElement('link');
+        lnk.rel  = 'preload';
+        lnk.as   = 'video';
+        lnk.href = url;
+        document.head.appendChild(lnk);
       });
     }
 
@@ -538,6 +593,7 @@
       const vEl = document.getElementById('vignette');
       vEl.style.transition = 'none';
       vEl.style.opacity    = '0';
+      if (droneEl) { droneEl.pause(); droneEl.src = ''; droneEl = null; droneGainNode = null; }
       if (spatialCtx) {
         spatialCtx.close().catch(() => {});
         spatialCtx = null;
@@ -793,8 +849,8 @@
 
       // URL params (dev/QA) — priorité sur scenario.debug
       const p = new URLSearchParams(window.location.search);
-      const keyMap = { int1: 'int1_answer', int4: 'int4_answer' };
-      ['weather','branch','gender','int1','int4'].forEach(k => {
+      const keyMap = { int4: 'int4_answer' };
+      ['weather','branch','gender','int4'].forEach(k => {
         const v = p.get(k);
         if (v) session[keyMap[k] || k] = v;
       });
@@ -802,7 +858,6 @@
       // scenario.debug overrides (priorité moindre que les URL params)
       const dbg = scenario.debug || {};
       if (dbg.force_weather_state && !session.weather)     session.weather      = dbg.force_weather_state;
-      if (dbg.force_int1_answer   && !session.int1_answer) session.int1_answer  = dbg.force_int1_answer;
       if (dbg.force_int4_answer   && !session.int4_answer) session.int4_answer  = dbg.force_int4_answer;
       if (dbg.force_branch        && !session.branch)      session.branch       = dbg.force_branch;
       if (dbg.force_gender        && !session.gender)      session.gender       = dbg.force_gender;
@@ -891,6 +946,8 @@
     }
 
     function v4DoVideo(step) {
+      if (step.drone) applyDroneGain(step.drone);
+      if (step.id === 'intro') v4PreloadCriticalAssets();
       if (step.stop_weather_particles) stopWeatherParticles();
       const el = step.loop ? videos.loop : videos.player;
       el.src   = v4Url(step);
