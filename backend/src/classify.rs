@@ -106,8 +106,8 @@ pub async fn classify_handler(
     Ok(Json(ClassifyResponse { branch, gender }))
 }
 
-// INT_2 (interaction binaire avant bascule) a été supprimé en scénario v5.
-// Cet endpoint reste actif pour INT_1 et INT_4.
+// Cet endpoint est utilisé pour INT_4 uniquement en scénario v6.
+// INT_1 a été supprimé de la machine à état v6.
 pub async fn classify_binary_handler(
     State(mode): State<AppMode>,
     multipart: Multipart,
@@ -264,9 +264,14 @@ async fn claude_classify(transcript: &str) -> anyhow::Result<Branch> {
 
     let prompt = format!(
         "Classifie ce texte en UN SEUL registre parmi : orgueil, amour, doute, peur, mefiance.\n\
-        Distingue bien : mefiance = refus suspicieux ou conditionnel (\"je ne le voudrais pas\", \
-        \"qu'est-ce que tu veux en échange\", \"pas comme ça\") ; \
-        doute = incertitude ouverte (\"je sais pas\", \"peut-être\", \"je ne sais pas si je le voudrais\").\n\
+        Le texte est la réponse du spectateur à la question « Et toi, qu'est-ce que tu en attends ? » \
+        (« en » désigne l'IA dans son avenir et son déploiement).\n\
+        Distingue bien :\n\
+        - orgueil = attente que l'IA permette une élévation personnelle ou collective\n\
+        - amour = attente que l'IA serve les proches, la famille, les autres\n\
+        - doute = incertitude ou neutralité face à l'avenir (\"je sais pas\", \"peut-être\", \"ça dépend\")\n\
+        - peur = peur d'être remplacé, broyé, dépassé, rendu obsolète, surveillé\n\
+        - mefiance = refus net, défiance, demande d'arrêt (\"ça ne devrait pas exister\", \"je m'en méfie\")\n\
         Réponds uniquement avec le mot en minuscules, rien d'autre.\n\nTexte : {transcript}"
     );
 
@@ -349,6 +354,19 @@ fn classify_keywords(transcript: &str) -> Branch {
                 "angoisse",
                 "terrifié",
                 "crainte",
+                // marqueurs v6 : peur du remplacement / obsolescence
+                "remplacé",
+                "broyé",
+                "obsolète",
+                "garder ma place",
+                "garder mon travail",
+                "garder mon emploi",
+                "devenir inutile",
+                "me dépasse",
+                "être surveillé",
+                "être contrôlé",
+                "trop puissant",
+                "trop intelligent",
             ]
             .as_slice(),
         ),
@@ -669,5 +687,36 @@ mod tests {
     fn test_classify_keywords_doute_conditionnel() {
         let branch = classify_keywords("je ne sais pas si c'est ce que je veux");
         assert!(matches!(branch, Branch::Doute));
+    }
+
+    #[test]
+    fn test_classify_keywords_peur_remplacement() {
+        let branch = classify_keywords("j'ai peur d'être remplacé par l'IA");
+        assert!(matches!(branch, Branch::Peur));
+    }
+
+    #[test]
+    fn test_classify_keywords_peur_obsolete() {
+        let branch = classify_keywords("je ne veux pas devenir obsolète");
+        assert!(matches!(branch, Branch::Peur));
+    }
+
+    #[test]
+    fn test_classify_keywords_peur_surveillance() {
+        let branch = classify_keywords("je ne veux pas être surveillé en permanence");
+        assert!(matches!(branch, Branch::Peur));
+    }
+
+    #[test]
+    fn test_classify_keywords_peur_trop_puissant() {
+        let branch =
+            classify_keywords("si elle devient trop puissante on ne pourra plus rien faire");
+        assert!(matches!(branch, Branch::Peur));
+    }
+
+    #[test]
+    fn test_classify_keywords_peur_garder_emploi() {
+        let branch = classify_keywords("j'espère juste garder mon emploi");
+        assert!(matches!(branch, Branch::Peur));
     }
 }
