@@ -206,12 +206,12 @@
       "loop": true,
       "shuffle": false,
       "clips": [
-        { "src": "assets/placeholder/intro.mp4", "r2_key": "pool_b_01.mp4" },
-        { "src": "assets/placeholder/intro.mp4", "r2_key": "pool_b_02.mp4" },
-        { "src": "assets/placeholder/intro.mp4", "r2_key": "pool_b_03.mp4" },
-        { "src": "assets/placeholder/intro.mp4", "r2_key": "pool_b_04.mp4" },
-        { "src": "assets/placeholder/intro.mp4", "r2_key": "pool_b_05.mp4" },
-        { "src": "assets/placeholder/intro.mp4", "r2_key": "pool_b_06.mp4" }
+        { "src": "assets/placeholder/pool_b_01.mp4", "r2_key": "pool_b_01.mp4" },
+        { "src": "assets/placeholder/pool_b_02.mp4", "r2_key": "pool_b_02.mp4" },
+        { "src": "assets/placeholder/pool_b_03.mp4", "r2_key": "pool_b_03.mp4" },
+        { "src": "assets/placeholder/pool_b_04.mp4", "r2_key": "pool_b_04.mp4" },
+        { "src": "assets/placeholder/pool_b_05.mp4", "r2_key": "pool_b_05.mp4" },
+        { "src": "assets/placeholder/pool_b_06.mp4", "r2_key": "pool_b_06.mp4" }
       ]
     }
   },
