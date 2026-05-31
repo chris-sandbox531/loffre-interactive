@@ -50,6 +50,12 @@
         dest: "{{ app_dir }}/nginx/htpasswd"
         mode: "0644"
 
+    - name: Generate frontend config.js
+      ansible.builtin.template:
+        src: templates/config.js.j2
+        dest: "{{ app_dir }}/frontend/config.js"
+        mode: "0644"
+
     - name: Copy placeholder assets
       ansible.builtin.copy:
         src: "{{ playbook_dir }}/../assets/placeholder/"
