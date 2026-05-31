@@ -297,7 +297,7 @@
         "pan_y": 0.0,
         "pan_z": -3.0,
         "reverb_ir_src": null,
-        "reverb_wet": 0.0,
+        "reverb_wet": 0.35,
         "transition_ms": 0
       },
       "intimate": {
@@ -305,7 +305,7 @@
         "pan_y": 0.0,
         "pan_z": -0.4,
         "reverb_ir_src": null,
-        "reverb_wet": 0.35,
+        "reverb_wet": 0.0,
         "transition_ms": 2200
       }
     },
