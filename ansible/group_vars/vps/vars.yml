@@ -2,3 +2,4 @@ loffre_domain: "loffre.2z1t.fr"
 basic_auth_user: "jury"
 app_dir: /docker/loffre-interactive
 gitlab_registry: registry.gitlab.com
+scenario_version: "v6"
