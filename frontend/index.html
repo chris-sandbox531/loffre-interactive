@@ -145,13 +145,13 @@
     </div>
 
     <div id="video-wrap">
-      <video id="video-intro"  playsinline></video>
-      <video id="video-loop"   playsinline loop></video>
-      <video id="video-player" playsinline></video>
-      <video id="video-branch" playsinline></video>
-      <audio id="beat"        preload="auto"></audio>
-      <audio id="audio-drone" preload="auto" loop></audio>
-      <video id="pool-overlay" playsinline muted></video>
+      <video id="video-intro"  playsinline crossorigin="anonymous"></video>
+      <video id="video-loop"   playsinline loop crossorigin="anonymous"></video>
+      <video id="video-player" playsinline crossorigin="anonymous"></video>
+      <video id="video-branch" playsinline crossorigin="anonymous"></video>
+      <audio id="beat"        preload="auto" crossorigin="anonymous"></audio>
+      <audio id="audio-drone" preload="auto" loop crossorigin="anonymous"></audio>
+      <video id="pool-overlay" playsinline muted crossorigin="anonymous"></video>
       <canvas id="glitch-canvas"></canvas>
       <canvas id="weather-canvas"></canvas>
       <div id="vignette"></div>
@@ -417,9 +417,10 @@
         if (!step) return;
         const url = v4Url(step);
         const lnk = document.createElement('link');
-        lnk.rel  = 'preload';
-        lnk.as   = 'video';
-        lnk.href = url;
+        lnk.rel         = 'preload';
+        lnk.as          = 'video';
+        lnk.href        = url;
+        lnk.crossOrigin = 'anonymous';
         document.head.appendChild(lnk);
       });
     }
@@ -476,6 +477,7 @@
       ["orgueil", "amour", "doute", "peur", "mefiance"].forEach(b => {
         const v = document.createElement("video");
         v.preload = "auto";
+        v.crossOrigin = "anonymous";
         v.src = mediaUrl(`${b}.mp4`);
         v.style.display = "none";
         document.body.appendChild(v);
