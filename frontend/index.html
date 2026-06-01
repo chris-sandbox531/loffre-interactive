@@ -329,7 +329,7 @@
         const gainNode   = spatialCtx.createGain();
         const hpfNode    = spatialCtx.createBiquadFilter();
         hpfNode.type     = 'highpass';
-        hpfNode.frequency.value = 20000; // bypass par défaut
+        hpfNode.frequency.value = 20; // bypass par défaut (HPF à 20 Hz = laisse tout passer)
         hpfNode.Q.value  = 0.707;
         const pannerNode = new PannerNode(spatialCtx, {
           panningModel:  'HRTF',
