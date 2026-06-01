@@ -3,12 +3,6 @@
 
   "sequence": [
     {
-      "id": "weather_check",
-      "type": "weather_check",
-      "timeout_ms": 3000,
-      "fallback_state": "neutral"
-    },
-    {
       "id": "consent",
       "type": "consent_screen"
     },
@@ -97,38 +91,6 @@
         "branch": "doute",
         "gender": "unknown"
       }
-    },
-    {
-      "id": "beat",
-      "type": "conditional_audio",
-      "src": "assets/placeholder/beat_f.mp3",
-      "r2_key": "beat_f.mp3",
-      "condition": {
-        "flag": "session.gender",
-        "operator": "equals",
-        "value": "female"
-      }
-    },
-    {
-      "id": "int_4",
-      "type": "binary_interaction",
-      "src": "assets/placeholder/intro.mp4",
-      "r2_key": "int4.mp4",
-      "loop": false,
-      "session_flag": "int4_answer",
-      "vad": {
-        "silence_threshold": 0.015,
-        "silence_duration_ms": 700,
-        "max_duration_ms": 8000
-      },
-      "llm_fallback": {
-        "enabled": true,
-        "model": "claude-haiku-4-5-20251001",
-        "max_tokens": 5,
-        "prompt": "L'utilisateur a dit : \"{transcript}\". Réponds uniquement par 'oui' ou 'non'."
-      },
-      "on_error_default": "yes",
-      "preload_next": ["branch_video"]
     },
     {
       "id": "branch_video",
@@ -334,7 +296,7 @@
   "preload_strategy": {
     "eager_on_consent": ["intro"],
     "critical_on_intro_start": ["acte1", "transition_inter", "acte2", "bascule"],
-    "lazy_on_sequence_entry": ["question", "int_4"],
+    "lazy_on_sequence_entry": ["question"],
     "branch_preload_trigger": "listening"
   },
 
