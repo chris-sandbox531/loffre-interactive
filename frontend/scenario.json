@@ -78,6 +78,7 @@
       "loop": true,
       "css_filter": null,
       "pool_overlay": "pool_b",
+      "murmurs": true,
       "question_text": "Et toi, qu'est-ce que tu en attends ?"
     },
     {
@@ -272,7 +273,25 @@
       }
     },
     "transition_trigger": "bascule",
-    "transition_target_profile": "intimate"
+    "transition_target_profile": "intimate",
+
+    "murmurs": {
+      "label": "murmures de mémoire",
+      "gain_db": -30,
+      "silence_trigger_ms": 2500,
+      "interval_ms": 4000,
+      "max_per_session": 3,
+      "shuffle": true,
+      "pan_random": true,
+      "pan_spread": 0.9,
+      "clips": [
+        { "src": "assets/placeholder/murmur_or.mp3", "r2_key": "murmur_or.mp3" },
+        { "src": "assets/placeholder/murmur_am.mp3", "r2_key": "murmur_am.mp3" },
+        { "src": "assets/placeholder/murmur_do.mp3", "r2_key": "murmur_do.mp3" },
+        { "src": "assets/placeholder/murmur_pe.mp3", "r2_key": "murmur_pe.mp3" },
+        { "src": "assets/placeholder/murmur_me.mp3", "r2_key": "murmur_me.mp3" }
+      ]
+    }
   },
 
   "binary_keywords": {
