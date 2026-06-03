@@ -119,6 +119,7 @@
       "r2_key": "amour.mp4",
       "filter": "saturate(0.7) sepia(0.2) brightness(0.95)",
       "filter_int4_no": "saturate(0.35) sepia(0.5) brightness(0.75) hue-rotate(200deg)",
+      "animation": "b2-desaturation 41s linear forwards",
       "glitch": null,
       "audio_outro": null
     },
