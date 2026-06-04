@@ -1,0 +1,26 @@
+# Override : remplace Whisper & Claude par le serveur-bouchon (zéro token, latence simulée).
+#
+# Usage :
+#   docker compose -f docker-compose.local.yml -f docker-compose.stub.yml up --build
+#
+# Le frontend reste accessible via nginx sur http://localhost:8080/
+# Le bouchon est joignable directement (pour /__control) sur http://localhost:8090/
+services:
+  stub-apis:
+    build: ./tools/stub-apis
+    environment:
+      - WHISPER_DELAY_MS=${WHISPER_DELAY_MS:-800-2500}
+      - CLAUDE_DELAY_MS=${CLAUDE_DELAY_MS:-400-1200}
+    ports:
+      - "8090:8080"
+    restart: unless-stopped
+
+  backend:
+    environment:
+      - MODE=${MODE:-public}
+      - OPENAI_API_KEY=stub
+      - ANTHROPIC_API_KEY=stub
+      - OPENAI_API_BASE=http://stub-apis:8080
+      - ANTHROPIC_API_BASE=http://stub-apis:8080
+    depends_on:
+      - stub-apis
