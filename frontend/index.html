@@ -693,6 +693,7 @@
       state = STATE.END;
       setStatus("");
       videos.branch.style.animation = '';
+      videos.branch.style.filter    = '';
       hideAll();
       hidePoolOverlay();
       stopMurmurs();
@@ -1303,6 +1304,12 @@
       showSpinner(false);
       setStatus("");
 
+      // showVideo() ne fait que masquer (display) : la boucle d'attente et le player
+      // du tronc commun continueraient à jouer leur audio sous la branche. On les
+      // coupe ici pour ne pas baver sous l'audio baké de la branche (Suno B1, drone B4…).
+      videos.loop.pause();
+      videos.player.pause();
+
       const branchKey = session.branch || 'doute';
       const branches  = scenario.branches || {};
       const branchDef = branches[branchKey] || branches['doute'];
@@ -1317,6 +1324,24 @@
       videos.branch.src             = preloadedSrc || (R2_BASE ? `${R2_BASE}/${branchDef.r2_key}` : branchDef.src);
       videos.branch.style.filter    = filter;
       videos.branch.style.animation = useAnimation ? branchDef.animation : '';
+
+      // v6 — bascule de filtre en cours de branche (ex. Orgueil : doré → froid sur la
+      // coupe interne B1-05 → B1-06). Pilotée par video.currentTime (robuste au
+      // buffering, contrairement à une @keyframes en horloge murale). Coupe sèche.
+      let filterSwitchHandler = null;
+      if (branchDef.filter_switch && session.int4_answer !== 'no' && !useAnimation) {
+        const fs       = branchDef.filter_switch;
+        const switchAt = fs.at_s ?? 0;
+        filterSwitchHandler = () => {
+          if (videos.branch.currentTime >= switchAt) {
+            videos.branch.removeEventListener('timeupdate', filterSwitchHandler);
+            filterSwitchHandler = null;
+            videos.branch.style.filter = fs.filter || '';
+          }
+        };
+        videos.branch.addEventListener('timeupdate', filterSwitchHandler);
+      }
+
       videos.branch.onerror      = () => {
         videos.branch.src = `assets/placeholder/${branchKey}.mp4`;
         videos.branch.play().catch(() => endExperience());
@@ -1339,7 +1364,11 @@
         startGlitch(branchDef.glitch, videos.branch);
       }
 
-      videos.branch.addEventListener('ended', () => { stopGlitch(); endExperience(); }, { once: true });
+      videos.branch.addEventListener('ended', () => {
+        if (filterSwitchHandler) videos.branch.removeEventListener('timeupdate', filterSwitchHandler);
+        stopGlitch();
+        endExperience();
+      }, { once: true });
     }
   </script>
 </body>
