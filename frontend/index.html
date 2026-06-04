@@ -694,6 +694,7 @@
       setStatus("");
       videos.branch.style.animation = '';
       videos.branch.style.filter    = '';
+      videos.branch.pause(); // évite tout « son fantôme » si endExperience part pendant une branche
       hideAll();
       hidePoolOverlay();
       stopMurmurs();
@@ -1096,10 +1097,15 @@
         el.addEventListener('ended', () => el.removeEventListener('timeupdate', onBasculeTimeUpdate), { once: true });
       }
 
-      el.play().catch(() => { hidePoolOverlay(); v4Advance(); });
       if (step.loop) {
-        v4Advance(); // boucle → avance immédiatement, overlay reste actif
+        // Boucle d'attente : on avance tout de suite (l'overlay reste actif).
+        // play() peut être rejeté plus tard quand v4DoBranchVideo met la boucle en
+        // pause (AbortError) — surtout PAS de v4Advance() ici, sinon on saute une
+        // étape de trop (→ 'end' → endExperience() masque la branche déjà affichée).
+        el.play().catch(() => {});
+        v4Advance();
       } else {
+        el.play().catch(() => { hidePoolOverlay(); v4Advance(); });
         el.addEventListener('ended', () => { hidePoolOverlay(); v4Advance(); }, { once: true });
       }
     }
