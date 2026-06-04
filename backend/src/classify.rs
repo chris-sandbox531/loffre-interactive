@@ -235,6 +235,8 @@ async fn classify_public(audio: &[u8]) -> anyhow::Result<Branch> {
 
 async fn whisper_api(audio: &[u8]) -> anyhow::Result<String> {
     let api_key = std::env::var("OPENAI_API_KEY")?;
+    let base =
+        std::env::var("OPENAI_API_BASE").unwrap_or_else(|_| "https://api.openai.com".to_string());
     let client = reqwest::Client::new();
 
     let part = reqwest::multipart::Part::bytes(audio.to_vec())
@@ -247,7 +249,7 @@ async fn whisper_api(audio: &[u8]) -> anyhow::Result<String> {
     let resp = tokio::time::timeout(
         std::time::Duration::from_secs(7),
         client
-            .post("https://api.openai.com/v1/audio/transcriptions")
+            .post(format!("{base}/v1/audio/transcriptions"))
             .bearer_auth(api_key)
             .multipart(form)
             .send(),
@@ -260,6 +262,8 @@ async fn whisper_api(audio: &[u8]) -> anyhow::Result<String> {
 
 async fn claude_classify(transcript: &str) -> anyhow::Result<Branch> {
     let api_key = std::env::var("ANTHROPIC_API_KEY")?;
+    let base = std::env::var("ANTHROPIC_API_BASE")
+        .unwrap_or_else(|_| "https://api.anthropic.com".to_string());
     let client = reqwest::Client::new();
 
     let prompt = format!(
@@ -284,7 +288,7 @@ async fn claude_classify(transcript: &str) -> anyhow::Result<Branch> {
     let resp = tokio::time::timeout(
         std::time::Duration::from_secs(5),
         client
-            .post("https://api.anthropic.com/v1/messages")
+            .post(format!("{base}/v1/messages"))
             .header("x-api-key", api_key)
             .header("anthropic-version", "2023-06-01")
             .json(&body)
@@ -502,6 +506,8 @@ fn classify_binary_keywords(transcript: &str) -> BinaryAnswer {
 
 async fn claude_classify_binary(transcript: &str) -> anyhow::Result<BinaryAnswer> {
     let api_key = std::env::var("ANTHROPIC_API_KEY")?;
+    let base = std::env::var("ANTHROPIC_API_BASE")
+        .unwrap_or_else(|_| "https://api.anthropic.com".to_string());
     let client = reqwest::Client::new();
 
     let body = serde_json::json!({
@@ -516,7 +522,7 @@ async fn claude_classify_binary(transcript: &str) -> anyhow::Result<BinaryAnswer
     let resp = tokio::time::timeout(
         std::time::Duration::from_secs(5),
         client
-            .post("https://api.anthropic.com/v1/messages")
+            .post(format!("{base}/v1/messages"))
             .header("x-api-key", api_key)
             .header("anthropic-version", "2023-06-01")
             .json(&body)

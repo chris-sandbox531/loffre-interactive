@@ -1,6 +1,6 @@
 INVENTORY ?= ~/devops/ansible/inventory.ini
 
-.PHONY: generate-placeholders upload-placeholders download-assets dev clean-placeholders ansible-setup deploy deploy-check
+.PHONY: generate-placeholders upload-placeholders download-assets dev dev-stub clean-placeholders ansible-setup deploy deploy-check
 
 generate-placeholders:
 	@bash scripts/generate-placeholders.sh
@@ -25,6 +25,9 @@ download-assets:
 
 dev:
 	docker compose -f docker-compose.local.yml up --build
+
+dev-stub:
+	@bash scripts/dev-stub.sh
 
 clean-placeholders:
 	rm -f assets/placeholder/*.mp4 assets/placeholder/*.mp3
