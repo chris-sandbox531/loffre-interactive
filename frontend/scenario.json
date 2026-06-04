@@ -110,6 +110,7 @@
       "src": "assets/placeholder/orgueil.mp4",
       "r2_key": "orgueil.mp4",
       "filter": "saturate(1.1) contrast(1.15) hue-rotate(-8deg) sepia(0.18)",
+      "filter_switch": { "at_s": 20.0, "filter": "saturate(0.85) hue-rotate(8deg)" },
       "filter_int4_no": "brightness(1.0) contrast(1.2) saturate(0.6) sepia(0.35) hue-rotate(200deg)",
       "glitch": null,
       "audio_outro": null
@@ -143,11 +144,11 @@
       "filter_int4_no": "hue-rotate(190deg) saturate(0.3) brightness(0.65) contrast(1.4)",
       "glitch": {
         "enabled": true,
-        "interval_s": 4.5,
+        "interval_s": 1.5,
         "duration_frames": 2,
         "intensity": 0.35,
         "color_shift_px": 6,
-        "probability_per_frame": 0.12
+        "probability_per_frame": 0.33
       },
       "audio_outro": null
     },
