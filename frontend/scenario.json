@@ -279,7 +279,7 @@
 
     "murmurs": {
       "label": "murmures de mémoire",
-      "gain_db": -30,
+      "gain_db": -18,
       "silence_trigger_ms": 2500,
       "interval_ms": 4000,
       "max_per_session": 3,
