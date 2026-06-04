@@ -189,6 +189,11 @@
     let vadSafetyTimer = null;
     let speechDetected = false;
 
+    // v4 loop-wrap gate
+    let loopPlayCount        = 0;    // wraps détectés sur video-loop
+    let loopMinPlaysRequired = 0;    // wraps requis avant d'armer le safety timer VAD
+    let loopWrapListenerRef  = null; // référence pour nettoyage
+
     // ── Spatial audio (Phase 4) ──────────────────────────────────────────────
     let spatialCtx    = null;
     const spatialNodes = new Map(); // elementId → { srcNode, gainNode, pannerNode, hpfNode }
@@ -1102,6 +1107,30 @@
         // play() peut être rejeté plus tard quand v4DoBranchVideo met la boucle en
         // pause (AbortError) — surtout PAS de v4Advance() ici, sinon on saute une
         // étape de trop (→ 'end' → endExperience() masque la branche déjà affichée).
+
+        // Comptage de wraps pour le loop-wrap gate (voir v4DoRecording).
+        // min_loop_plays = plays totaux souhaités ; wraps = plays - 1.
+        loopPlayCount        = 0;
+        loopMinPlaysRequired = Math.max(0, (step.min_loop_plays ?? 1) - 1);
+        if (loopMinPlaysRequired > 0) {
+          let prevTime = 0;
+          function onLoopTimeUpdate() {
+            const cur = el.currentTime;
+            if (cur < prevTime - 0.5) loopPlayCount++;
+            prevTime = cur;
+          }
+          loopWrapListenerRef = onLoopTimeUpdate;
+          el.addEventListener('timeupdate', onLoopTimeUpdate);
+          el.addEventListener('pause', () => {
+            if (loopWrapListenerRef) {
+              el.removeEventListener('timeupdate', loopWrapListenerRef);
+              loopWrapListenerRef = null;
+            }
+          }, { once: true });
+        } else {
+          loopWrapListenerRef = null;
+        }
+
         el.play().catch(() => {});
         v4Advance();
       } else {
@@ -1256,6 +1285,37 @@
           statusEl.style.opacity    = '0';
           stopMurmurs(); // la personne parle → on coupe les murmures
         });
+
+        // ── Loop-wrap gate ────────────────────────────────────────────────────
+        // Si min_loop_plays > 1 dans le scénario, on suspend le vadSafetyTimer
+        // posé par startVAD et on le réarme seulement après les wraps requis.
+        if (loopMinPlaysRequired > 0) {
+          if (vadSafetyTimer) { clearTimeout(vadSafetyTimer); vadSafetyTimer = null; }
+
+          const vadMaxMs      = step.vad_max_duration_ms ?? 120000;
+          const gateStartedAt = Date.now();
+          let   armTimerId    = null;
+
+          function armSafetyWhenReady() {
+            if (speechDetected) return; // le VAD silence timer gère déjà la fin
+            const elapsed = Date.now() - gateStartedAt;
+            if (elapsed >= vadMaxMs || loopPlayCount >= loopMinPlaysRequired) {
+              if (loopWrapListenerRef) {
+                videos.loop.removeEventListener('timeupdate', loopWrapListenerRef);
+                loopWrapListenerRef = null;
+              }
+              vadSafetyTimer = setTimeout(stopRecording, VAD_MAX_DURATION);
+              return;
+            }
+            armTimerId = setTimeout(armSafetyWhenReady, 200);
+          }
+          armSafetyWhenReady();
+
+          mediaRecorder.addEventListener('stop', () => {
+            if (armTimerId) { clearTimeout(armTimerId); armTimerId = null; }
+          }, { once: true });
+        }
+        // ── Fin loop-wrap gate ────────────────────────────────────────────────
       });
 
       state = STATE.CLASSIFYING;

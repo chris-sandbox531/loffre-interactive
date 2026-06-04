@@ -79,6 +79,7 @@
       "css_filter": null,
       "pool_overlay": "pool_b",
       "murmurs": true,
+      "min_loop_plays": 2,
       "question_text": "Et toi, qu'est-ce que tu en attends ?"
     },
     {
@@ -86,6 +87,7 @@
       "type": "recording",
       "api_endpoint": "/api/classify",
       "timeout_ms": 8000,
+      "vad_max_duration_ms": 60000,
       "session_branch_flag": "branch",
       "session_gender_flag": "gender",
       "on_error_defaults": {
