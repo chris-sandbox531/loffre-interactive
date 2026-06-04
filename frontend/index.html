@@ -100,6 +100,14 @@
       pointer-events: none;
       z-index: 1;
     }
+
+    @keyframes b2-desaturation {
+      0%   { filter: saturate(0.78) sepia(0.32) contrast(1.08); }
+      35%  { filter: saturate(0.70) sepia(0.25) contrast(1.06); }
+      65%  { filter: saturate(0.58) sepia(0.18) contrast(1.04); }
+      85%  { filter: saturate(0.50) sepia(0.12) contrast(1.02); }
+      100% { filter: saturate(0.45) sepia(0.10) contrast(1.02); }
+    }
   </style>
 </head>
 <body>
@@ -684,6 +692,7 @@
     function endExperience() {
       state = STATE.END;
       setStatus("");
+      videos.branch.style.animation = '';
       hideAll();
       hidePoolOverlay();
       stopMurmurs();
@@ -1299,13 +1308,15 @@
       const branchDef = branches[branchKey] || branches['doute'];
       if (!branchDef) { endExperience(); return; }
 
+      const useAnimation = !!(branchDef.animation) && session.int4_answer !== 'no';
       const filter = session.int4_answer === 'no'
         ? (branchDef.filter_int4_no || branchDef.filter || '')
-        : (branchDef.filter || '');
+        : (useAnimation ? '' : (branchDef.filter || ''));
 
-      const preloadedSrc         = preloaded.get(branchKey)?.src;
-      videos.branch.src          = preloadedSrc || (R2_BASE ? `${R2_BASE}/${branchDef.r2_key}` : branchDef.src);
-      videos.branch.style.filter = filter;
+      const preloadedSrc            = preloaded.get(branchKey)?.src;
+      videos.branch.src             = preloadedSrc || (R2_BASE ? `${R2_BASE}/${branchDef.r2_key}` : branchDef.src);
+      videos.branch.style.filter    = filter;
+      videos.branch.style.animation = useAnimation ? branchDef.animation : '';
       videos.branch.onerror      = () => {
         videos.branch.src = `assets/placeholder/${branchKey}.mp4`;
         videos.branch.play().catch(() => endExperience());

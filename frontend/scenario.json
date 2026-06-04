@@ -109,7 +109,7 @@
     "orgueil": {
       "src": "assets/placeholder/orgueil.mp4",
       "r2_key": "orgueil.mp4",
-      "filter": "brightness(1.05) contrast(1.15) saturate(1.1) sepia(0.15)",
+      "filter": "saturate(1.1) contrast(1.15) hue-rotate(-8deg) sepia(0.18)",
       "filter_int4_no": "brightness(1.0) contrast(1.2) saturate(0.6) sepia(0.35) hue-rotate(200deg)",
       "glitch": null,
       "audio_outro": null
@@ -117,15 +117,16 @@
     "amour": {
       "src": "assets/placeholder/amour.mp4",
       "r2_key": "amour.mp4",
-      "filter": "saturate(0.7) sepia(0.2) brightness(0.95)",
+      "filter": "saturate(0.78) sepia(0.32) contrast(1.08)",
       "filter_int4_no": "saturate(0.35) sepia(0.5) brightness(0.75) hue-rotate(200deg)",
+      "animation": "b2-desaturation 41s linear forwards",
       "glitch": null,
       "audio_outro": null
     },
     "doute": {
       "src": "assets/placeholder/doute.mp4",
       "r2_key": "doute.mp4",
-      "filter": "saturate(0.85)",
+      "filter": "saturate(0.85) contrast(1.02)",
       "filter_int4_no": "saturate(0.4) hue-rotate(200deg) brightness(0.75)",
       "glitch": null,
       "audio_outro": {
@@ -138,7 +139,7 @@
     "peur": {
       "src": "assets/placeholder/peur.mp4",
       "r2_key": "peur.mp4",
-      "filter": "hue-rotate(190deg) saturate(0.6) brightness(0.9) contrast(1.2)",
+      "filter": "saturate(0.65) contrast(1.25) hue-rotate(180deg) brightness(0.92)",
       "filter_int4_no": "hue-rotate(190deg) saturate(0.3) brightness(0.65) contrast(1.4)",
       "glitch": {
         "enabled": true,
@@ -153,7 +154,7 @@
     "mefiance": {
       "src": "assets/placeholder/mefiance.mp4",
       "r2_key": "mefiance.mp4",
-      "filter": "hue-rotate(340deg) saturate(0.5) brightness(0.85)",
+      "filter": "saturate(0.55) hue-rotate(-15deg) sepia(0.15) brightness(0.95)",
       "filter_int4_no": "hue-rotate(340deg) saturate(0.25) brightness(0.65) contrast(1.2)",
       "glitch": null,
       "audio_outro": null
