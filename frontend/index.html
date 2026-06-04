@@ -1316,6 +1316,17 @@
       videos.loop.pause();
       videos.player.pause();
 
+      // L'overlay du pool est en train de faire son fade-out (200 ms) lancé par
+      // v4DoRecording. On le coupe immédiatement pour qu'il ne bave pas sur la branche.
+      if (poolOverlayEl.style.display !== 'none') {
+        poolOverlayEl.style.transition = 'none';
+        poolOverlayEl.style.opacity    = '0';
+        poolOverlayEl.style.display    = 'none';
+        poolOverlayEl.pause();
+        poolOverlayEl.src = '';
+        activePool = null;
+      }
+
       const branchKey = session.branch || 'doute';
       const branches  = scenario.branches || {};
       const branchDef = branches[branchKey] || branches['doute'];
@@ -1348,23 +1359,37 @@
         videos.branch.addEventListener('timeupdate', filterSwitchHandler);
       }
 
-      videos.branch.onerror      = () => {
+      // Audio outro : déclenché par timeupdate près de la fin (durée - fade),
+      // pas dès l'entrée dans la branche où il couperait l'audio immédiatement.
+      let outroHandler = null;
+      if (branchDef.audio_outro) {
+        const outro    = branchDef.audio_outro;
+        const fadeDurS = (outro.fade_duration_ms ?? 3000) / 1000;
+        outroHandler = () => {
+          if (videos.branch.duration > 0 &&
+              videos.branch.currentTime >= videos.branch.duration - fadeDurS) {
+            videos.branch.removeEventListener('timeupdate', outroHandler);
+            outroHandler = null;
+            applyAudioProfile(outro.spatial_profile ?? 'wide', {
+              transition_ms: outro.fade_duration_ms ?? 3000,
+              gain_fade_to:  outro.gain_fade ? 0 : undefined,
+              hpf_freq_hz:   outro.hpf_freq_hz,
+            });
+          }
+        };
+        videos.branch.addEventListener('timeupdate', outroHandler);
+      }
+
+      videos.branch.onerror = () => {
         videos.branch.src = `assets/placeholder/${branchKey}.mp4`;
         videos.branch.play().catch(() => endExperience());
       };
 
       showVideo('branch');
+      // Garantit que le contexte audio n'a pas été suspendu pendant la phase
+      // d'écoute (loop + enregistrement = silence potentiel sur spatialCtx).
+      if (spatialCtx?.state !== 'running') spatialCtx?.resume().catch(() => {});
       videos.branch.play().catch(() => endExperience());
-
-      // Audio outro (ex: branche doute → re-wide + gain fade + HPF)
-      if (branchDef.audio_outro) {
-        const outro = branchDef.audio_outro;
-        applyAudioProfile(outro.spatial_profile ?? 'wide', {
-          transition_ms: outro.fade_duration_ms ?? 3000,
-          gain_fade_to:  outro.gain_fade ? 0 : undefined,
-          hpf_freq_hz:   outro.hpf_freq_hz,
-        });
-      }
 
       if (step.glitch_overlay_enabled_for?.includes(branchKey) && branchDef.glitch) {
         startGlitch(branchDef.glitch, videos.branch);
@@ -1372,6 +1397,7 @@
 
       videos.branch.addEventListener('ended', () => {
         if (filterSwitchHandler) videos.branch.removeEventListener('timeupdate', filterSwitchHandler);
+        if (outroHandler)        videos.branch.removeEventListener('timeupdate', outroHandler);
         stopGlitch();
         endExperience();
       }, { once: true });
